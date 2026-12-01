@@ -1,14 +1,16 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { GamesResponse, Game, SyncStatus, RefreshMyGamesResponse } from '../models/game.model';
+import { AdminPasswordService } from '../pages/admin/admin-password.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class GameService {
   private readonly apiBase: string;
+  private adminPassword = inject(AdminPasswordService);
 
   constructor(private http: HttpClient) {
     // Extract base URL (e.g., 'http://localhost:8080' from 'http://localhost:8080/api/v1')
@@ -47,7 +49,7 @@ export class GameService {
    * Forces re-fetch of all game data from Steam on next request
    */
   invalidateCache(): Observable<{ message: string }> {
-    return this.http.post<{ message: string }>(`${environment.apiUrl}/admin/games/invalidate-cache`, {});
+    return this.http.post<{ message: string }>(`${environment.apiUrl}/admin/games/invalidate-cache`, {}, this.adminPassword.options());
   }
 
   /**

@@ -12,6 +12,9 @@ import { ConnectionStatusService } from '../../services/connection-status.servic
       <div class="overlay-content">
         <div class="spinner"></div>
         <p class="message">{{ message() }}</p>
+        @if (showReloadAction()) {
+          <button type="button" class="reload-btn" (click)="reload()">Reload page</button>
+        }
       </div>
     </div>
   `,
@@ -69,6 +72,20 @@ import { ConnectionStatusService } from '../../services/connection-status.servic
       animation: pulse 2s ease-in-out infinite;
     }
 
+    .reload-btn {
+      padding: 8px 20px;
+      border: 1px solid $border-color;
+      border-radius: $radius-md;
+      background: $bg-tertiary;
+      color: $text-primary;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    .reload-btn:hover {
+      border-color: $accent-primary;
+    }
+
     @keyframes pulse {
       0%, 100% {
         opacity: 1;
@@ -92,6 +109,9 @@ export class LoadingOverlayComponent {
     return (isAuthenticated && !hasUser) || isDisconnected;
   });
 
+  // Only offered while disconnected; reconnecting continues in the background either way.
+  showReloadAction = computed(() => this.connectionStatus.showReloadAction());
+
   message = computed(() => {
     if (this.connectionStatus.isDisconnected()) {
       const attempt = this.connectionStatus.currentReconnectAttempt();
@@ -101,4 +121,8 @@ export class LoadingOverlayComponent {
     }
     return 'Loading...';
   });
+
+  reload(): void {
+    this.connectionStatus.reloadPage();
+  }
 }

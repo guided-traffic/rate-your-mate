@@ -59,49 +59,51 @@ func (s *CountdownService) watch() {
 
 // checkCountdown checks if the countdown has expired and lifts voting pause
 func (s *CountdownService) checkCountdown() {
-	// Skip if no countdown is set
-	if s.cfg.CountdownTarget.IsZero() {
+	// Decide and update in one step so an admin change in between is not lost.
+	var expired, unpaused bool
+	var target, pausedAt time.Time
+	rt := s.cfg.UpdateRuntime(func(r *config.RuntimeSettings) {
+		// Skip if no countdown is set or it has not expired yet
+		if r.CountdownTarget.IsZero() || !time.Now().After(r.CountdownTarget) {
+			return
+		}
+		expired, target = true, r.CountdownTarget
+		if r.VotingPaused {
+			unpaused, pausedAt = true, r.VotingPausedAt
+			r.VotingPaused = false
+			r.VotingPausedAt = time.Time{}
+		}
+		r.CountdownTarget = time.Time{}
+	})
+	if !expired {
 		return
 	}
+	log.Printf("Countdown expired at %v - lifting voting pause", target)
 
-	// Check if countdown has expired
-	if time.Now().After(s.cfg.CountdownTarget) {
-		log.Printf("Countdown expired at %v - lifting voting pause", s.cfg.CountdownTarget)
+	if unpaused {
+		// Shift credit timers if voting was paused
+		if !pausedAt.IsZero() {
+			pauseDuration := time.Since(pausedAt)
+			log.Printf("Automatically resumed voting after %v pause (countdown expired)", pauseDuration)
 
-		// Lift voting pause if it was set
-		if s.cfg.VotingPaused {
-			wasAlreadyPaused := s.cfg.VotingPaused
-			s.cfg.VotingPaused = false
-
-			// Shift credit timers if voting was paused
-			if wasAlreadyPaused && !s.cfg.VotingPausedAt.IsZero() {
-				pauseDuration := time.Since(s.cfg.VotingPausedAt)
-				log.Printf("Automatically resumed voting after %v pause (countdown expired)", pauseDuration)
-
-				// Shift all users' last_credit_at forward by the pause duration
-				if err := s.userRepo.ShiftAllLastCreditAt(pauseDuration); err != nil {
-					log.Printf("Warning: Failed to shift last_credit_at times: %v", err)
-				} else {
-					log.Printf("Shifted all users' last_credit_at forward by %v", pauseDuration)
-				}
-
-				// Reset the paused timestamp
-				s.cfg.VotingPausedAt = time.Time{}
+			// Shift all users' last_credit_at forward by the pause duration
+			if err := s.userRepo.ShiftAllLastCreditAt(pauseDuration); err != nil {
+				log.Printf("Warning: Failed to shift last_credit_at times: %v", err)
+			} else {
+				log.Printf("Shifted all users' last_credit_at forward by %v", pauseDuration)
 			}
-
-			// Broadcast settings update
-			s.wsHub.BroadcastSettingsUpdate(&websocket.SettingsPayload{
-				CreditIntervalMinutes:  s.cfg.CreditIntervalMinutes,
-				CreditMax:              s.cfg.CreditMax,
-				VotingPaused:           s.cfg.VotingPaused,
-				VoteVisibilityMode:     s.cfg.VoteVisibilityMode,
-				NegativeVotingDisabled: s.cfg.NegativeVotingDisabled,
-				CountdownTarget:        nil, // Countdown has expired
-			})
 		}
 
-		// Clear the countdown target
-		s.cfg.CountdownTarget = time.Time{}
-		log.Println("Countdown target cleared")
+		// Broadcast settings update
+		s.wsHub.BroadcastSettingsUpdate(&websocket.SettingsPayload{
+			CreditIntervalMinutes:  rt.CreditIntervalMinutes,
+			CreditMax:              rt.CreditMax,
+			VotingPaused:           rt.VotingPaused,
+			VoteVisibilityMode:     rt.VoteVisibilityMode,
+			NegativeVotingDisabled: rt.NegativeVotingDisabled,
+			CountdownTarget:        nil, // Countdown has expired
+		})
 	}
+
+	log.Println("Countdown target cleared")
 }

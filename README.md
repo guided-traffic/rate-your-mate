@@ -67,7 +67,9 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 |-----------|--------------|---------|
 | `secrets.steamApiKey` | Steam Web API Key (erforderlich) | `""` |
 | `secrets.jwtSecret` | JWT Secret für Token-Signierung (erforderlich) | `""` |
-| `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe | `10` |
+| `secrets.adminPassword` | Optionales Admin-Passwort: wenn gesetzt, prüft das Backend es bei jedem Admin-Request (Header `X-Admin-Password`, das Admin-Panel fragt es einmal pro Sitzung ab) | `""` |
+| `backend.env.BACKEND_URL` | Öffentliche URL des Backends; daraus entstehen Steam-Login-`return_to` und die Prüfung des Callbacks (bei aktivem Ingress mit `ingress.host` automatisch gesetzt) | `"http://localhost:8080"` |
+| `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe (Minimum 1, kleinere Werte werden auf 1 gesetzt) | `10` |
 | `backend.env.CREDIT_MAX` | Maximale Credits pro Spieler | `10` |
 | `backend.env.JWT_EXPIRATION_DAYS` | JWT Gültigkeit in Tagen | `7` |
 | `backend.env.ADMIN_STEAM_IDS` | Steam IDs mit Admin-Rechten: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |
@@ -80,7 +82,7 @@ Alle verfügbaren Optionen findest du in der [values.yaml](helm/rate-your-mate/v
 
 ### 🚫 Spieler per Deployment sperren
 
-Steam IDs in `backend.env.BANNED_STEAM_IDS` können sich nicht anmelden – auch bei einer frischen Installation mit leerer Datenbank. Der Bann wird beim Login und bei jedem API-/WebSocket-Request geprüft; Tokens, die vor dem Bann ausgestellt wurden, werden nach dem Rollout abgelehnt. Er hat Vorrang vor `ADMIN_STEAM_IDS` und lässt sich nicht über das Admin-Panel aufheben (Admin-Bans aus dem Panel liegen weiterhin in der Datenbank).
+Steam IDs in `backend.env.BANNED_STEAM_IDS` können sich nicht anmelden – auch bei einer frischen Installation mit leerer Datenbank. Der Bann wird beim Login und bei jedem API-/WebSocket-Request geprüft; Tokens, die vor dem Bann ausgestellt wurden, werden nach dem Rollout abgelehnt. Er hat Vorrang vor `ADMIN_STEAM_IDS` und lässt sich nicht über das Admin-Panel aufheben (Admin-Bans aus dem Panel liegen weiterhin in der Datenbank und gelten ebenfalls sofort für bereits ausgestellte Tokens).
 
 ```yaml
 backend:
@@ -281,7 +283,7 @@ POSTGRES_CONN_MAX_IDLE_TIME=1m
 Die Repository-Tests laufen immer gegen SQLite und zusätzlich gegen PostgreSQL bzw. MySQL, wenn die Verbindung per Umgebungsvariable gesetzt ist. Jeder Test bekommt eine eigene, zufällig benannte Datenbank.
 
 ```bash
-docker run -d --name rym-pg -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:19.0-alpine        # example
+docker run -d --name rym-pg -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:18.7-alpine        # example
 docker run -d --name rym-maria -p 3306:3306 -e MARIADB_ROOT_PASSWORD=test mariadb:11.8.10     # example
 
 cd backend

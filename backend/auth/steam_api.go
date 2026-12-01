@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -18,19 +19,19 @@ const (
 
 // SteamPlayer represents a Steam player's profile data
 type SteamPlayer struct {
-	SteamID         string `json:"steamid"`
-	PersonaName     string `json:"personaname"`
-	ProfileURL      string `json:"profileurl"`
-	Avatar          string `json:"avatar"`           // 32x32
-	AvatarMedium    string `json:"avatarmedium"`     // 64x64
-	AvatarFull      string `json:"avatarfull"`       // 184x184
-	PersonaState    int    `json:"personastate"`     // 0=Offline, 1=Online, etc.
-	CommunityVisibilityState int `json:"communityvisibilitystate"`
-	ProfileState    int    `json:"profilestate"`
-	LastLogoff      int64  `json:"lastlogoff"`
-	RealName        string `json:"realname,omitempty"`
-	TimeCreated     int64  `json:"timecreated,omitempty"`
-	LocCountryCode  string `json:"loccountrycode,omitempty"`
+	SteamID                  string `json:"steamid"`
+	PersonaName              string `json:"personaname"`
+	ProfileURL               string `json:"profileurl"`
+	Avatar                   string `json:"avatar"`       // 32x32
+	AvatarMedium             string `json:"avatarmedium"` // 64x64
+	AvatarFull               string `json:"avatarfull"`   // 184x184
+	PersonaState             int    `json:"personastate"` // 0=Offline, 1=Online, etc.
+	CommunityVisibilityState int    `json:"communityvisibilitystate"`
+	ProfileState             int    `json:"profilestate"`
+	LastLogoff               int64  `json:"lastlogoff"`
+	RealName                 string `json:"realname,omitempty"`
+	TimeCreated              int64  `json:"timecreated,omitempty"`
+	LocCountryCode           string `json:"loccountrycode,omitempty"`
 }
 
 // steamAPIResponse represents the API response structure
@@ -149,7 +150,7 @@ func IsDefaultAvatar(avatarURL string) bool {
 // GenerateFallbackAvatar generates a DiceBear avatar URL based on the username
 func GenerateFallbackAvatar(username string) string {
 	// Use DiceBear's pixel-art style for consistent, fun avatars
-	return fmt.Sprintf("https://api.dicebear.com/7.x/pixel-art/svg?seed=%s", username)
+	return "https://api.dicebear.com/7.x/pixel-art/svg?seed=" + url.QueryEscape(username)
 }
 
 // GetAvatarOrFallback returns the original avatar if it's custom, or a generated fallback if it's the default

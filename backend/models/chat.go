@@ -13,11 +13,11 @@ type ChatMessage struct {
 
 // ChatMessageWithUser includes user information for display
 type ChatMessageWithUser struct {
-	ID           uint64           `json:"id"`
-	User         PublicUser       `json:"user"`
-	Message      string           `json:"message"`
+	ID           uint64             `json:"id"`
+	User         PublicUser         `json:"user"`
+	Message      string             `json:"message"`
 	Achievements []AchievementBadge `json:"achievements"` // Achievement badges at time of message
-	CreatedAt    time.Time        `json:"created_at"`
+	CreatedAt    time.Time          `json:"created_at"`
 }
 
 // AchievementBadge represents a simplified achievement for display as badge

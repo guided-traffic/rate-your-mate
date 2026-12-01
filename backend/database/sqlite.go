@@ -43,10 +43,10 @@ func initSQLite(dbPath string) error {
 	// Configure connection pool for SQLite with WAL mode
 	// WAL mode allows multiple readers and one writer concurrently
 	// We use a small pool to avoid connection overhead while allowing some concurrency
-	DB.SetMaxOpenConns(5)                   // Allow multiple connections for concurrent reads
-	DB.SetMaxIdleConns(2)                   // Keep some connections warm
-	DB.SetConnMaxLifetime(5 * time.Minute)  // Recycle connections periodically
-	DB.SetConnMaxIdleTime(1 * time.Minute)  // Close idle connections
+	DB.SetMaxOpenConns(5)                  // Allow multiple connections for concurrent reads
+	DB.SetMaxIdleConns(2)                  // Keep some connections warm
+	DB.SetConnMaxLifetime(5 * time.Minute) // Recycle connections periodically
+	DB.SetConnMaxIdleTime(1 * time.Minute) // Close idle connections
 
 	// Test the connection
 	if err := DB.Ping(); err != nil {

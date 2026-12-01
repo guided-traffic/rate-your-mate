@@ -15,11 +15,19 @@ export class ConnectionStatusService implements OnDestroy {
   private reconnectAttempt = signal(0);
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private isCheckingHealth = false;
-  private readonly maxReconnectAttempts = 10;
   private readonly reconnectBaseDelay = 2000;
+  private readonly maxReconnectDelay = 10000;
 
   readonly isDisconnected = computed(() => this.state() === 'disconnected' || this.state() === 'reconnecting');
   readonly currentReconnectAttempt = this.reconnectAttempt.asReadonly();
+
+  /**
+   * True once the backoff has reached its cap (from attempt 5, about 16 s into the outage).
+   * Reconnecting continues regardless; this only lets the UI offer a manual reload.
+   */
+  readonly showReloadAction = computed(() =>
+    this.isDisconnected() && this.delayFor(this.reconnectAttempt()) >= this.maxReconnectDelay
+  );
 
   ngOnDestroy(): void {
     this.clearReconnectTimer();
@@ -61,19 +69,13 @@ export class ConnectionStatusService implements OnDestroy {
       return;
     }
 
+    // No attempt limit: giving up would leave the overlay up with nothing left to recover it.
     const attempt = this.reconnectAttempt() + 1;
-
-    if (attempt > this.maxReconnectAttempts) {
-      console.log('[ConnectionStatus] Max reconnect attempts reached');
-      this.state.set('disconnected');
-      return;
-    }
 
     this.state.set('reconnecting');
     this.reconnectAttempt.set(attempt);
 
-    // Exponential backoff with max of 10 seconds
-    const delay = Math.min(this.reconnectBaseDelay * Math.pow(1.5, attempt - 1), 10000);
+    const delay = this.delayFor(attempt);
     console.log(`[ConnectionStatus] Reconnect attempt ${attempt} in ${delay}ms`);
 
     this.reconnectTimer = setTimeout(() => {
@@ -97,7 +99,7 @@ export class ConnectionStatusService implements OnDestroy {
         this.isCheckingHealth = false;
         this.setConnected();
         // Trigger a page reload to refresh all data
-        window.location.reload();
+        this.reloadPage();
       },
       error: () => {
         console.log('[ConnectionStatus] Backend still unavailable');
@@ -105,6 +107,20 @@ export class ConnectionStatusService implements OnDestroy {
         this.attemptReconnect();
       }
     });
+  }
+
+  // Used after recovery and by the overlay's reload action. A separate method so tests can
+  // replace it; jsdom does not allow stubbing location.reload.
+  reloadPage(): void {
+    window.location.reload();
+  }
+
+  // Exponential backoff (factor 1.5) capped at maxReconnectDelay.
+  private delayFor(attempt: number): number {
+    if (attempt < 1) {
+      return 0;
+    }
+    return Math.min(this.reconnectBaseDelay * Math.pow(1.5, attempt - 1), this.maxReconnectDelay);
   }
 
   private clearReconnectTimer(): void {

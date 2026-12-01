@@ -41,12 +41,12 @@ func (u *User) ToPublic() PublicUser {
 
 // BannedUser represents a banned player
 type BannedUser struct {
-	ID        uint64    `json:"id"`
-	SteamID   string    `json:"steam_id"`
-	Username  string    `json:"username"`
-	Reason    string    `json:"reason"`
-	BannedBy  string    `json:"banned_by"`
-	BannedAt  time.Time `json:"banned_at"`
+	ID       uint64    `json:"id"`
+	SteamID  string    `json:"steam_id"`
+	Username string    `json:"username"`
+	Reason   string    `json:"reason"`
+	BannedBy string    `json:"banned_by"`
+	BannedAt time.Time `json:"banned_at"`
 }
 
 // AdminUserInfo represents user info for admin view

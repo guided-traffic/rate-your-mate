@@ -40,3 +40,19 @@ func TestBannedSteamIDsDefaultEmpty(t *testing.T) {
 		t.Error("nothing should be banned by default")
 	}
 }
+
+// A credit interval below one minute would divide by zero in the credit
+// service; it is raised to the minimum.
+func TestCreditIntervalMinimum(t *testing.T) {
+	for _, v := range []string{"0", "-5"} {
+		t.Setenv("JWT_SECRET", "test-secret")
+		t.Setenv("CREDIT_INTERVAL_MINUTES", v)
+		if got := Load().CreditIntervalMinutes; got != 1 {
+			t.Fatalf("CREDIT_INTERVAL_MINUTES=%s: got %d, want 1", v, got)
+		}
+	}
+	t.Setenv("CREDIT_INTERVAL_MINUTES", "15")
+	if got := Load().CreditIntervalMinutes; got != 15 {
+		t.Fatalf("valid interval changed to %d", got)
+	}
+}

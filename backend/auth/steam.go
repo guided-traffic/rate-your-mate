@@ -3,8 +3,6 @@ package auth
 import (
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -83,32 +81,18 @@ func extractSteamID(openIDIdentity string) (string, error) {
 	return matches[1], nil
 }
 
-// BuildFullCallbackURL constructs the full callback URL from the request
-func BuildFullCallbackURL(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
+// CallbackURL returns the URL a Steam callback request is verified against:
+// the configured callback URL (BACKEND_URL plus the fixed path, the same
+// value GetAuthURL sends as openid.return_to) with the query Steam appended.
+//
+// It deliberately ignores the request's Host and X-Forwarded-* headers. Those
+// are set by the client; trusting them would let a login response Steam
+// issued for another site (return_to on that site) pass the return_to check.
+func (s *SteamAuth) CallbackURL(rawQuery string) string {
+	if rawQuery == "" {
+		return s.callbackURL
 	}
-	// Check for proxy headers (set by reverse proxy/ingress)
-	if forwardedProto := r.Header.Get("X-Forwarded-Proto"); forwardedProto != "" {
-		scheme = forwardedProto
-	}
-
-	// Get the host - prefer X-Forwarded-Host for reverse proxy scenarios
-	host := r.Host
-	if forwardedHost := r.Header.Get("X-Forwarded-Host"); forwardedHost != "" {
-		host = forwardedHost
-	}
-
-	// Build the full URL including query parameters
-	fullURL := url.URL{
-		Scheme:   scheme,
-		Host:     host,
-		Path:     r.URL.Path,
-		RawQuery: r.URL.RawQuery,
-	}
-
-	return fullURL.String()
+	return s.callbackURL + "?" + rawQuery
 }
 
 // ParseSteamID64 validates that a string is a valid Steam ID 64

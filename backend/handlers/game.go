@@ -237,9 +237,9 @@ func (h *GameHandler) RefreshMyGames(c *gin.Context) {
 		if timeSinceLastRefresh < userGamesRefreshCooldown {
 			remainingCooldown := userGamesRefreshCooldown - timeSinceLastRefresh
 			c.JSON(http.StatusTooManyRequests, gin.H{
-				"error":              "Refresh on cooldown",
-				"remaining_seconds":  int(remainingCooldown.Seconds()),
-				"cooldown_ends_at":   user.LastGamesRefreshAt.Add(userGamesRefreshCooldown),
+				"error":             "Refresh on cooldown",
+				"remaining_seconds": int(remainingCooldown.Seconds()),
+				"cooldown_ends_at":  user.LastGamesRefreshAt.Add(userGamesRefreshCooldown),
 			})
 			return
 		}
@@ -256,16 +256,16 @@ func (h *GameHandler) RefreshMyGames(c *gin.Context) {
 	if err := h.userRepo.UpdateLastGamesRefresh(user.ID); err != nil {
 		// Log but don't fail the request
 		c.JSON(http.StatusOK, gin.H{
-			"message":     "Games refreshed successfully",
-			"game_count":  gameCount,
-			"warning":     "Failed to update refresh timestamp",
+			"message":    "Games refreshed successfully",
+			"game_count": gameCount,
+			"warning":    "Failed to update refresh timestamp",
 		})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":           "Games refreshed successfully",
-		"game_count":        gameCount,
-		"next_refresh_at":   time.Now().Add(userGamesRefreshCooldown),
+		"message":         "Games refreshed successfully",
+		"game_count":      gameCount,
+		"next_refresh_at": time.Now().Add(userGamesRefreshCooldown),
 	})
 }

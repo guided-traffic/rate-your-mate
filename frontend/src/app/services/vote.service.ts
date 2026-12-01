@@ -1,8 +1,9 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Vote, CreateVoteRequest, VoteResponse, AchievementLeaderboard, ChampionsResult } from '../models/vote.model';
+import { AdminPasswordService } from '../pages/admin/admin-password.service';
 
 export interface ToggleInvalidationResponse {
   vote_id: number;
@@ -13,6 +14,8 @@ export interface ToggleInvalidationResponse {
   providedIn: 'root'
 })
 export class VoteService {
+  private adminPassword = inject(AdminPasswordService);
+
   constructor(private http: HttpClient) {}
 
   create(request: CreateVoteRequest): Observable<VoteResponse> {
@@ -39,6 +42,6 @@ export class VoteService {
   }
 
   toggleInvalidation(voteId: number): Observable<ToggleInvalidationResponse> {
-    return this.http.put<ToggleInvalidationResponse>(`${environment.apiUrl}/admin/votes/${voteId}/invalidate`, {});
+    return this.http.put<ToggleInvalidationResponse>(`${environment.apiUrl}/admin/votes/${voteId}/invalidate`, {}, this.adminPassword.options());
   }
 }

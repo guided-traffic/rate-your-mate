@@ -66,8 +66,9 @@ func (h *AuthHandler) SteamLogin(c *gin.Context) {
 // SteamCallback handles the Steam OpenID callback
 // GET /api/v1/auth/steam/callback
 func (h *AuthHandler) SteamCallback(c *gin.Context) {
-	// Build the full callback URL from the request
-	fullURL := auth.BuildFullCallbackURL(c.Request)
+	// Verify against the configured callback URL, never one rebuilt from the
+	// request's Host or forwarding headers (see SteamAuth.CallbackURL)
+	fullURL := h.steamAuth.CallbackURL(c.Request.URL.RawQuery)
 
 	// Validate the OpenID response and extract Steam ID
 	steamID, err := h.steamAuth.ValidateCallback(fullURL)
@@ -221,20 +222,21 @@ func (h *AuthHandler) Me(c *gin.Context) {
 
 	// Calculate time until next credit
 	timeUntilNext := h.creditService.GetTimeUntilNextCredit(user)
+	rt := h.cfg.Runtime()
 
 	c.JSON(http.StatusOK, gin.H{
 		"user": gin.H{
-			"id":                     user.ID,
-			"steam_id":               user.SteamID,
-			"username":               user.Username,
-			"avatar_url":             user.AvatarURL,
-			"avatar_small":           user.AvatarSmall,
-			"profile_url":            user.ProfileURL,
-			"credits":                credits,
-			"seconds_until_credit":   int(timeUntilNext.Seconds()),
-			"credit_interval_seconds": h.cfg.CreditIntervalMinutes * 60,
-			"credit_max":             h.cfg.CreditMax,
-			"is_admin":               h.cfg.IsAdmin(user.SteamID),
+			"id":                      user.ID,
+			"steam_id":                user.SteamID,
+			"username":                user.Username,
+			"avatar_url":              user.AvatarURL,
+			"avatar_small":            user.AvatarSmall,
+			"profile_url":             user.ProfileURL,
+			"credits":                 credits,
+			"seconds_until_credit":    int(timeUntilNext.Seconds()),
+			"credit_interval_seconds": rt.CreditIntervalMinutes * 60,
+			"credit_max":              rt.CreditMax,
+			"is_admin":                h.cfg.IsAdmin(user.SteamID),
 		},
 	})
 }

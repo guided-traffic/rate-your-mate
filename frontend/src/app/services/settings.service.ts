@@ -1,8 +1,9 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, signal, computed, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Settings, UpdateSettingsRequest, CreditActionResponse } from '../models/settings.model';
+import { AdminPasswordService } from '../pages/admin/admin-password.service';
 
 export interface VotingStatusResponse {
   voting_paused: boolean;
@@ -46,6 +47,9 @@ export interface KickBanResponse {
   providedIn: 'root'
 })
 export class SettingsService {
+  // Adds the admin password (when one was entered) to admin requests
+  private adminPassword = inject(AdminPasswordService);
+
   private settings = signal<Settings | null>(null);
   readonly currentSettings = this.settings.asReadonly();
 
@@ -96,7 +100,7 @@ export class SettingsService {
   }
 
   getSettings(): Observable<Settings> {
-    return this.http.get<Settings>(`${environment.apiUrl}/admin/settings`).pipe(
+    return this.http.get<Settings>(`${environment.apiUrl}/admin/settings`, this.adminPassword.options()).pipe(
       tap(settings => {
         this.settings.set(settings);
         this.votingPausedSignal.set(settings.voting_paused);
@@ -107,7 +111,7 @@ export class SettingsService {
   }
 
   updateSettings(request: UpdateSettingsRequest): Observable<Settings> {
-    return this.http.put<Settings>(`${environment.apiUrl}/admin/settings`, request).pipe(
+    return this.http.put<Settings>(`${environment.apiUrl}/admin/settings`, request, this.adminPassword.options()).pipe(
       tap(settings => {
         this.settings.set(settings);
         this.votingPausedSignal.set(settings.voting_paused);
@@ -118,36 +122,36 @@ export class SettingsService {
   }
 
   resetAllCredits(): Observable<CreditActionResponse> {
-    return this.http.post<CreditActionResponse>(`${environment.apiUrl}/admin/credits/reset`, {});
+    return this.http.post<CreditActionResponse>(`${environment.apiUrl}/admin/credits/reset`, {}, this.adminPassword.options());
   }
 
   giveEveryoneCredit(): Observable<CreditActionResponse> {
-    return this.http.post<CreditActionResponse>(`${environment.apiUrl}/admin/credits/give`, {});
+    return this.http.post<CreditActionResponse>(`${environment.apiUrl}/admin/credits/give`, {}, this.adminPassword.options());
   }
 
   deleteAllVotes(): Observable<{ message: string; votes_deleted: number }> {
-    return this.http.post<{ message: string; votes_deleted: number }>(`${environment.apiUrl}/admin/votes/delete-all`, {});
+    return this.http.post<{ message: string; votes_deleted: number }>(`${environment.apiUrl}/admin/votes/delete-all`, {}, this.adminPassword.options());
   }
 
   // User management
   getAllUsers(): Observable<{ users: AdminUserInfo[] }> {
-    return this.http.get<{ users: AdminUserInfo[] }>(`${environment.apiUrl}/admin/users`);
+    return this.http.get<{ users: AdminUserInfo[] }>(`${environment.apiUrl}/admin/users`, this.adminPassword.options());
   }
 
   getBannedUsers(): Observable<{ banned_users: BannedUser[] }> {
-    return this.http.get<{ banned_users: BannedUser[] }>(`${environment.apiUrl}/admin/users/banned`);
+    return this.http.get<{ banned_users: BannedUser[] }>(`${environment.apiUrl}/admin/users/banned`, this.adminPassword.options());
   }
 
   kickUser(userId: number, reason?: string): Observable<KickBanResponse> {
-    return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/${userId}/kick`, { reason });
+    return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/${userId}/kick`, { reason }, this.adminPassword.options());
   }
 
   banUser(userId: number, reason?: string): Observable<KickBanResponse> {
-    return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/${userId}/ban`, { reason });
+    return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/${userId}/ban`, { reason }, this.adminPassword.options());
   }
 
   unbanUser(steamId: string): Observable<KickBanResponse> {
-    return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/unban/${steamId}`, {});
+    return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/unban/${steamId}`, {}, this.adminPassword.options());
   }
 
   // Called by WebSocket service when settings are updated

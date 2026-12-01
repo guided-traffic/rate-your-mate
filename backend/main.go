@@ -107,7 +107,7 @@ func main() {
 	userHandler := handlers.NewUserHandler(userRepo, avatarCacheService)
 	achievementHandler := handlers.NewAchievementHandler()
 	voteHandler := handlers.NewVoteHandler(voteRepo, userRepo, creditService, wsHub, cfg)
-	wsHandler := handlers.NewWebSocketHandler(wsHub, authHandler.GetJWTService())
+	wsHandler := handlers.NewWebSocketHandler(wsHub, authHandler.GetJWTService(), userRepo)
 	settingsHandler := handlers.NewSettingsHandler(cfg, wsHub, userRepo, voteRepo)
 	chatHandler := handlers.NewChatHandler(chatRepo, userRepo, wsHub)
 	gameHandler := handlers.NewGameHandler(gameService, imageCacheService, gameCacheRepo, userRepo, cfg, wsHub)
@@ -122,7 +122,7 @@ func main() {
 	corsConfig := cors.DefaultConfig()
 	corsConfig.AllowOrigins = []string{cfg.FrontendURL}
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
-	corsConfig.AllowHeaders = []string{"Origin", "Content-Type", "Authorization"}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Type", "Authorization", handlers.AdminPasswordHeader}
 	corsConfig.AllowCredentials = true
 	r.Use(cors.New(corsConfig))
 
@@ -175,7 +175,7 @@ func main() {
 
 		// Protected routes
 		protected := api.Group("")
-		protected.Use(middleware.AuthMiddleware(authHandler.GetJWTService()))
+		protected.Use(middleware.AuthMiddleware(authHandler.GetJWTService(), userRepo))
 		{
 			// Auth
 			protected.GET("/auth/me", authHandler.Me)

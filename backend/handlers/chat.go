@@ -89,13 +89,15 @@ func (h *ChatHandler) Create(c *gin.Context) {
 		})
 		return
 	}
-	if len(message) > 500 {
-		message = message[:500]
+	// The request binding already limits the message to 500 characters; cut
+	// by characters, never inside a multi-byte one.
+	if runes := []rune(message); len(runes) > 500 {
+		message = string(runes[:500])
 	}
 
 	// Get user's current achievements
 	achievements, err := h.chatRepo.GetUserAchievementBadges(userID)
-	if err != nil {
+	if err != nil || achievements == nil {
 		achievements = []models.AchievementBadge{}
 	}
 

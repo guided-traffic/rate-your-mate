@@ -6,6 +6,7 @@ import { SettingsService, AdminUserInfo, BannedUser } from '../../services/setti
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { GameService } from '../../services/game.service';
+import { AdminPasswordService } from './admin-password.service';
 
 @Component({
   selector: 'app-admin',
@@ -1718,6 +1719,7 @@ export class AdminComponent implements OnInit, AfterViewChecked {
   private notifications = inject(NotificationService);
   private router = inject(Router);
   private gameService = inject(GameService);
+  private adminPassword = inject(AdminPasswordService);
 
   @ViewChild('passwordField') passwordField?: ElementRef<HTMLInputElement>;
   private shouldFocusPassword = false;
@@ -1797,6 +1799,7 @@ export class AdminComponent implements OnInit, AfterViewChecked {
         this.checkingPassword.set(false);
         if (!response.password_required) {
           // No password required, directly authenticate
+          this.adminPassword.clear();
           this.authenticated.set(true);
           this.loadSettings();
         } else {
@@ -1819,10 +1822,13 @@ export class AdminComponent implements OnInit, AfterViewChecked {
     this.checkingPassword.set(true);
     this.passwordError.set(null);
 
-    this.settingsService.verifyAdminPassword(this.passwordInput).subscribe({
+    const password = this.passwordInput;
+    this.settingsService.verifyAdminPassword(password).subscribe({
       next: (response) => {
         this.checkingPassword.set(false);
         if (response.valid) {
+          // The backend checks the password on every admin request
+          this.adminPassword.set(password);
           this.authenticated.set(true);
           this.passwordInput = '';
           this.loadSettings();

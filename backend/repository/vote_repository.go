@@ -108,9 +108,9 @@ func (r *VoteRepository) GetByID(id uint64) (*models.VoteWithDetails, error) {
 
 // LeaderboardEntry represents a user's position on the leaderboard for an achievement
 type LeaderboardEntry struct {
-	User       models.PublicUser `json:"user"`
-	VoteCount  int               `json:"vote_count"`
-	Rank       int               `json:"rank"`
+	User      models.PublicUser `json:"user"`
+	VoteCount int               `json:"vote_count"`
+	Rank      int               `json:"rank"`
 }
 
 // AchievementLeaderboard represents the leaderboard for a single achievement
@@ -221,11 +221,11 @@ func (r *VoteRepository) GetVotesForUser(userID uint64) ([]models.VoteWithDetail
 
 // Champion represents a top player in the ranking
 type Champion struct {
-	User       *models.PublicUser `json:"user"`
-	TotalScore int                `json:"total_score"`  // Net votes + bonus points
-	NetVotes   int                `json:"net_votes"`    // Positive - negative votes
-	BonusPoints int               `json:"bonus_points"` // Bonus from achievement placements
-	Rank       int                `json:"rank"`
+	User        *models.PublicUser `json:"user"`
+	TotalScore  int                `json:"total_score"`  // Net votes + bonus points
+	NetVotes    int                `json:"net_votes"`    // Positive - negative votes
+	BonusPoints int                `json:"bonus_points"` // Bonus from achievement placements
+	Rank        int                `json:"rank"`
 }
 
 // ChampionsResult contains the top 3 players
