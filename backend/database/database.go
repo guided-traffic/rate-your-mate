@@ -1,7 +1,6 @@
 package database
 
 import (
-	"database/sql"
 	"fmt"
 	"log"
 )
@@ -14,10 +13,13 @@ const (
 	DBTypeSQLite DBType = "sqlite"
 	// DBTypeMySQL represents MySQL database
 	DBTypeMySQL DBType = "mysql"
+	// DBTypePostgres represents PostgreSQL database
+	DBTypePostgres DBType = "postgres"
 )
 
-// DB holds the global database connection
-var DB *sql.DB
+// DB holds the global database connection. Queries use '?' placeholders for
+// every database type; see Conn.
+var DB *Conn
 
 // dbType stores the current database type
 var dbType DBType
@@ -37,9 +39,14 @@ func IsMySQL() bool {
 	return dbType == DBTypeMySQL
 }
 
+// IsPostgres returns true if the current database is PostgreSQL
+func IsPostgres() bool {
+	return dbType == DBTypePostgres
+}
+
 // Config holds database configuration for initialization
 type Config struct {
-	// Type of database: "sqlite" or "mysql"
+	// Type of database: "sqlite", "mysql" or "postgres"
 	Type DBType
 
 	// SQLite configuration
@@ -47,6 +54,9 @@ type Config struct {
 
 	// MySQL configuration
 	MySQL MySQLConfig
+
+	// PostgreSQL configuration
+	Postgres PostgresConfig
 }
 
 // Init initializes the database connection based on configuration
@@ -69,6 +79,15 @@ func Init(cfg Config) error {
 			return err
 		}
 		return runMigrations(DBTypeMySQL)
+
+	case DBTypePostgres:
+		if cfg.Postgres.Host == "" || cfg.Postgres.Database == "" {
+			return fmt.Errorf("PostgreSQL host and database are required")
+		}
+		if err := initPostgres(cfg.Postgres); err != nil {
+			return err
+		}
+		return runMigrations(DBTypePostgres)
 
 	default:
 		return fmt.Errorf("unsupported database type: %s", cfg.Type)
@@ -104,7 +123,7 @@ func Close() error {
 // WithTransaction executes a function within a transaction with retry support (for SQLite)
 // If the function returns an error, the transaction is rolled back
 // If the function succeeds, the transaction is committed
-func WithTransaction(fn func(tx *sql.Tx) error) error {
+func WithTransaction(fn func(tx *Tx) error) error {
 	return WithRetry(func() error {
 		tx, err := DB.Begin()
 		if err != nil {

@@ -96,7 +96,7 @@ Steam IDs immer als String übergeben: Unquotiert in YAML wird die 17-stellige I
 
 ## 🗄️ Datenbank-Konfiguration
 
-Rate your Mate unterstützt zwei Datenbank-Backends:
+Rate your Mate unterstützt drei Datenbank-Backends: SQLite, MySQL/MariaDB und PostgreSQL. Für Produktion ist PostgreSQL der empfohlene Weg.
 
 ### SQLite (Standard)
 
@@ -173,11 +173,66 @@ database:
       connMaxIdleTime: 1m   # Maximale Idle-Zeit einer Verbindung
 ```
 
+### PostgreSQL
+
+```yaml
+database:
+  type: postgres
+  postgres:
+    host: postgres.example.com   # example
+    port: 5432
+    user: rate_your_mate         # example
+    password: secret             # example – landet in einem vom Chart erzeugten Secret, nicht im Pod-Spec
+    database: rate_your_mate
+    sslMode: prefer
+```
+
+Die Datenbank wird beim ersten Start angelegt, falls sie fehlt (dafür braucht der User das Recht `CREATEDB`). Das Schema legt die Anwendung selbst per Migration an.
+
+#### PostgreSQL mit CloudNativePG (empfohlen für Produktion)
+
+Das `<cluster>-app`-Secret eines CloudNativePG-Clusters lässt sich direkt verwenden; Datenbank und Owner legt der Operator an. Der Host im Secret ist der kurze Service-Name `<cluster>-rw` – Rate your Mate muss dann im selben Namespace laufen.
+
+```yaml
+database:
+  type: postgres
+  postgres:
+    existingSecret:
+      name: rym-db-app            # example: <cluster>-app
+      keys:
+        host: host
+        port: port
+        user: username
+        password: password
+        database: dbname
+    sslMode: verify-full
+    caSecret:
+      name: rym-db-ca             # example: <cluster>-ca
+      key: ca.crt
+```
+
+#### PostgreSQL TLS
+
+`sslMode` entspricht libpq `sslmode`. `prefer` (Default) fällt ohne Warnung auf Klartext zurück, `require` verschlüsselt ohne den Server zu prüfen; nur `verify-full` mit `caSecret` authentifiziert den Server (CA und Hostname).
+
+#### PostgreSQL Connection Pool
+
+```yaml
+database:
+  type: postgres
+  postgres:
+    pool:
+      maxOpenConns: 25
+      maxIdleConns: 5
+      connMaxLifetime: 5m
+      connMaxIdleTime: 1m
+```
+
 ### Umgebungsvariablen (für lokale Entwicklung)
 
 ```bash
 # Datenbank-Auswahl
-DB_TYPE=mysql                    # "sqlite" oder "mysql" (Default: sqlite)
+DB_TYPE=postgres                 # "sqlite", "mysql" oder "postgres" (Default: sqlite)
 DB_PATH=data/rate-your-mate.db   # SQLite Datenbankpfad
 
 # MySQL-Konfiguration
@@ -197,6 +252,35 @@ MYSQL_MAX_OPEN_CONNS=25
 MYSQL_MAX_IDLE_CONNS=5
 MYSQL_CONN_MAX_LIFETIME=5m
 MYSQL_CONN_MAX_IDLE_TIME=1m
+
+# PostgreSQL-Konfiguration
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_USER=rate_your_mate
+POSTGRES_PASSWORD=secret
+POSTGRES_DATABASE=rate_your_mate
+POSTGRES_SSLMODE=prefer          # disable, allow, prefer, require, verify-ca, verify-full
+POSTGRES_SSLROOTCERT=/path/to/ca.crt
+
+# PostgreSQL Connection Pool
+POSTGRES_MAX_OPEN_CONNS=25
+POSTGRES_MAX_IDLE_CONNS=5
+POSTGRES_CONN_MAX_LIFETIME=5m
+POSTGRES_CONN_MAX_IDLE_TIME=1m
+```
+
+### Tests gegen echte Datenbanken
+
+Die Repository-Tests laufen immer gegen SQLite und zusätzlich gegen PostgreSQL bzw. MySQL, wenn die Verbindung per Umgebungsvariable gesetzt ist. Jeder Test bekommt eine eigene, zufällig benannte Datenbank.
+
+```bash
+docker run -d --name rym-pg -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:19.0-alpine        # example
+docker run -d --name rym-maria -p 3306:3306 -e MARIADB_ROOT_PASSWORD=test mariadb:11.8.10     # example
+
+cd backend
+RYM_TEST_POSTGRES_HOST=127.0.0.1 RYM_TEST_POSTGRES_USER=postgres RYM_TEST_POSTGRES_PASSWORD=test \
+RYM_TEST_MYSQL_HOST=127.0.0.1 RYM_TEST_MYSQL_USER=root RYM_TEST_MYSQL_PASSWORD=test \
+  go test ./...
 ```
 
 ## 🎨 Credits

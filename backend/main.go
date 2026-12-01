@@ -56,6 +56,19 @@ func main() {
 			ConnMaxLifetime: cfg.MySQLConnMaxLifetime,
 			ConnMaxIdleTime: cfg.MySQLConnMaxIdleTime,
 		},
+		Postgres: database.PostgresConfig{
+			Host:            cfg.PostgresHost,
+			Port:            cfg.PostgresPort,
+			User:            cfg.PostgresUser,
+			Password:        cfg.PostgresPassword,
+			Database:        cfg.PostgresDatabase,
+			SSLMode:         cfg.PostgresSSLMode,
+			SSLRootCert:     cfg.PostgresSSLRootCert,
+			MaxOpenConns:    cfg.PostgresMaxOpenConns,
+			MaxIdleConns:    cfg.PostgresMaxIdleConns,
+			ConnMaxLifetime: cfg.PostgresConnMaxLifetime,
+			ConnMaxIdleTime: cfg.PostgresConnMaxIdleTime,
+		},
 	}
 	if err := database.Init(dbCfg); err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)

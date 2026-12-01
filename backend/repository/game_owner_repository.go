@@ -138,7 +138,7 @@ func (r *GameOwnerRepository) GetAllOwnersGroupedByAppID() (map[int][]string, er
 
 // Upsert creates or updates a game ownership entry
 func (r *GameOwnerRepository) Upsert(appID int, steamID string, playtimeForever int) error {
-	if database.IsSQLite() {
+	if !database.IsMySQL() { // SQLite and PostgreSQL share ON CONFLICT
 		_, err := database.DB.Exec(`
 			INSERT INTO game_owners (app_id, steam_id, playtime_forever, created_at, updated_at)
 			VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -184,7 +184,7 @@ func (r *GameOwnerRepository) UpsertBatch(steamID string, games []struct {
 	defer tx.Rollback()
 
 	var stmt *sql.Stmt
-	if database.IsSQLite() {
+	if !database.IsMySQL() { // SQLite and PostgreSQL share ON CONFLICT
 		stmt, err = tx.Prepare(`
 			INSERT INTO game_owners (app_id, steam_id, playtime_forever, created_at, updated_at)
 			VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)

@@ -20,18 +20,13 @@ func NewUserRepository() *UserRepository {
 // Create creates a new user in the database (with retry for SQLITE_BUSY)
 func (r *UserRepository) Create(user *models.User) error {
 	return database.WithRetry(func() error {
-		result, err := database.DB.Exec(`
+		id, err := database.InsertReturningID(`
 			INSERT INTO users (steam_id, username, avatar_url, avatar_small, profile_url, credits, last_credit_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			user.SteamID, user.Username, user.AvatarURL, user.AvatarSmall, user.ProfileURL, user.Credits, user.LastCreditAt,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to create user: %w", err)
-		}
-
-		id, err := result.LastInsertId()
-		if err != nil {
-			return fmt.Errorf("failed to get last insert id: %w", err)
 		}
 
 		user.ID = uint64(id)
@@ -216,9 +211,9 @@ func (r *UserRepository) GiveEveryoneCredit(maxCredits int) (int64, error) {
 	err := database.WithRetry(func() error {
 		result, err := database.DB.Exec(`
 			UPDATE users
-			SET credits = MIN(credits + 1, ?), updated_at = CURRENT_TIMESTAMP
+			SET credits = credits + 1, updated_at = CURRENT_TIMESTAMP
 			WHERE credits < ?`,
-			maxCredits, maxCredits)
+			maxCredits)
 		if err != nil {
 			return fmt.Errorf("failed to give everyone credit: %w", err)
 		}

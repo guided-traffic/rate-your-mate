@@ -19,18 +19,13 @@ func NewVoteRepository() *VoteRepository {
 // Create creates a new vote (with retry for SQLITE_BUSY)
 func (r *VoteRepository) Create(vote *models.Vote) error {
 	return database.WithRetry(func() error {
-		result, err := database.DB.Exec(`
+		id, err := database.InsertReturningID(`
 			INSERT INTO votes (from_user_id, to_user_id, achievement_id, points, is_secret, comment)
 			VALUES (?, ?, ?, ?, ?, ?)`,
 			vote.FromUserID, vote.ToUserID, vote.AchievementID, vote.Points, vote.IsSecret, vote.Comment,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to create vote: %w", err)
-		}
-
-		id, err := result.LastInsertId()
-		if err != nil {
-			return fmt.Errorf("failed to get last insert id: %w", err)
 		}
 
 		vote.ID = uint64(id)
@@ -134,8 +129,8 @@ func (r *VoteRepository) GetLeaderboard(topN int) ([]AchievementLeaderboard, err
 			SUM(v.points) as vote_count
 		FROM votes v
 		JOIN users u ON v.to_user_id = u.id
-		WHERE v.is_invalidated = 0
-		GROUP BY v.achievement_id, v.to_user_id
+		WHERE v.is_invalidated = FALSE
+		GROUP BY v.achievement_id, u.id
 		ORDER BY v.achievement_id, vote_count DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get leaderboard: %w", err)
@@ -290,10 +285,10 @@ func (r *VoteRepository) GetChampions() (*ChampionsResult, error) {
 func (r *VoteRepository) ToggleInvalidation(voteID uint64) (bool, error) {
 	var newState bool
 	err := database.WithRetry(func() error {
-		// Toggle is_invalidated: if 0 -> 1, if 1 -> 0
+		// Toggle is_invalidated
 		_, err := database.DB.Exec(`
 			UPDATE votes
-			SET is_invalidated = CASE WHEN is_invalidated = 0 THEN 1 ELSE 0 END
+			SET is_invalidated = NOT is_invalidated
 			WHERE id = ?`, voteID)
 		if err != nil {
 			return fmt.Errorf("failed to toggle vote invalidation: %w", err)
@@ -350,7 +345,7 @@ type GlobalRankingResult struct {
 // GetTotalVoteCount returns the total number of valid votes in the database
 func (r *VoteRepository) GetTotalVoteCount() (int, error) {
 	var count int
-	err := database.DB.QueryRow(`SELECT COUNT(*) FROM votes WHERE is_invalidated = 0`).Scan(&count)
+	err := database.DB.QueryRow(`SELECT COUNT(*) FROM votes WHERE is_invalidated = FALSE`).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get total vote count: %w", err)
 	}
@@ -368,7 +363,7 @@ func (r *VoteRepository) getAchievementBonusPoints() (map[uint64]int, error) {
 			MIN(v.created_at) as first_vote
 		FROM votes v
 		WHERE v.achievement_id IN ('pro-player', 'teamplayer', 'clutch-king', 'support-hero', 'stratege', 'good-sport')
-			AND v.is_invalidated = 0
+			AND v.is_invalidated = FALSE
 		GROUP BY v.achievement_id, v.to_user_id
 		ORDER BY v.achievement_id, vote_count DESC, first_vote ASC
 	`)
@@ -427,13 +422,13 @@ func (r *VoteRepository) GetGlobalRanking() ([]PlayerRanking, error) {
 			u.id, u.steam_id, u.username, u.avatar_url, u.avatar_small, u.profile_url,
 			COALESCE(SUM(CASE
 				WHEN v.achievement_id IN ('pro-player', 'teamplayer', 'clutch-king', 'support-hero', 'stratege', 'good-sport')
-					AND v.is_invalidated = 0
+					AND v.is_invalidated = FALSE
 				THEN v.points
 				ELSE 0
 			END), 0) -
 			COALESCE(SUM(CASE
 				WHEN v.achievement_id IN ('rage-quitter', 'toxic', 'friendly-fire-expert')
-					AND v.is_invalidated = 0
+					AND v.is_invalidated = FALSE
 				THEN v.points
 				ELSE 0
 			END), 0) as net_votes

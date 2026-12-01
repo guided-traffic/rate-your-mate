@@ -107,3 +107,48 @@ Usage: include "rate-your-mate.steamIdEnv" (dict "name" "BANNED_STEAM_IDS" "valu
   value: {{ .value | toString | quote }}
 {{- end }}
 {{- end }}
+
+{{/*
+Name of the Secret this chart creates for an inline PostgreSQL password.
+*/}}
+{{- define "rate-your-mate.postgresSecretName" -}}
+{{- printf "%s-postgres" (include "rate-your-mate.fullname" .) }}
+{{- end }}
+
+{{/*
+True (non-empty) when the chart has to create the PostgreSQL password Secret:
+type=postgres, an inline password, and no secret key for it.
+*/}}
+{{- define "rate-your-mate.postgresInlinePassword" -}}
+{{- $pg := .Values.database.postgres -}}
+{{- if and (eq .Values.database.type "postgres") $pg.password (not (and $pg.existingSecret.name $pg.existingSecret.keys.password)) -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+True (non-empty) when the PostgreSQL CA certificate is mounted.
+*/}}
+{{- define "rate-your-mate.postgresCA" -}}
+{{- if and (eq .Values.database.type "postgres") .Values.database.postgres.caSecret.name -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
+One PostgreSQL env var: from existingSecret when its key is set, otherwise the
+inline value.
+Usage: include "rate-your-mate.postgresEnv" (dict "name" "POSTGRES_HOST" "key" "host" "value" .host "pg" $pg)
+*/}}
+{{- define "rate-your-mate.postgresEnv" -}}
+- name: {{ .name }}
+{{- $key := index .pg.existingSecret.keys .key }}
+{{- if and .pg.existingSecret.name $key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ .pg.existingSecret.name }}
+      key: {{ $key }}
+{{- else }}
+  value: {{ .value | toString | quote }}
+{{- end }}
+{{- end }}

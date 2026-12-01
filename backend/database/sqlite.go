@@ -34,11 +34,11 @@ func initSQLite(dbPath string) error {
 	// _txlock=immediate ensures write transactions get the lock immediately
 	dsn := fmt.Sprintf("%s?_journal_mode=WAL&_busy_timeout=10000&_synchronous=NORMAL&_cache_size=1000&_foreign_keys=ON&_txlock=immediate", dbPath)
 
-	var err error
-	DB, err = sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
+	DB = &Conn{db}
 
 	// Configure connection pool for SQLite with WAL mode
 	// WAL mode allows multiple readers and one writer concurrently
@@ -79,16 +79,16 @@ func isBusyError(err error) bool {
 
 // WithRetry executes a function with retry logic for SQLITE_BUSY errors
 // It will retry up to maxRetries times with exponential backoff
-// For MySQL, the function is executed without retry logic
+// For MySQL and PostgreSQL, the function is executed without retry logic
 func WithRetry(fn func() error) error {
 	return WithRetryContext(context.Background(), fn)
 }
 
 // WithRetryContext executes a function with retry logic and context support
-// For MySQL, the function is executed without retry logic
+// For MySQL and PostgreSQL, the function is executed without retry logic
 func WithRetryContext(ctx context.Context, fn func() error) error {
-	// For MySQL, no retry needed - just execute the function
-	if dbType == DBTypeMySQL {
+	// For MySQL and PostgreSQL, no retry needed - just execute the function
+	if dbType != DBTypeSQLite {
 		return fn()
 	}
 

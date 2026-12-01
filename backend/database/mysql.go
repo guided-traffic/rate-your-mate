@@ -80,11 +80,11 @@ func initMySQL(cfg MySQLConfig) error {
 
 	// Build DSN and open connection
 	dsn := mysqlCfg.FormatDSN()
-	var err error
-	DB, err = sql.Open("mysql", dsn)
+	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		return fmt.Errorf("failed to open MySQL database: %w", err)
 	}
+	DB = &Conn{db}
 
 	// Configure connection pool
 	DB.SetMaxOpenConns(cfg.MaxOpenConns)

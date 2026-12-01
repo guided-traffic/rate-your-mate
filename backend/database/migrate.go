@@ -7,6 +7,7 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/mysql"
+	pgxmigrate "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/database/sqlite"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
@@ -17,6 +18,9 @@ var mysqlMigrations embed.FS
 //go:embed migrations/sqlite/*.sql
 var sqliteMigrations embed.FS
 
+//go:embed migrations/postgres/*.sql
+var postgresMigrations embed.FS
+
 // runMigrations runs database migrations using golang-migrate
 func runMigrations(dbType DBType) error {
 	switch dbType {
@@ -24,6 +28,8 @@ func runMigrations(dbType DBType) error {
 		return runMySQLMigrationsV2()
 	case DBTypeSQLite:
 		return runSQLiteMigrationsV2()
+	case DBTypePostgres:
+		return runPostgresMigrations()
 	default:
 		return fmt.Errorf("unsupported database type for migrations: %s", dbType)
 	}
@@ -38,7 +44,7 @@ func runMySQLMigrationsV2() error {
 	}
 
 	// Create the database driver
-	dbDriver, err := mysql.WithInstance(DB, &mysql.Config{})
+	dbDriver, err := mysql.WithInstance(DB.DB, &mysql.Config{})
 	if err != nil {
 		return fmt.Errorf("failed to create MySQL migration driver: %w", err)
 	}
@@ -73,7 +79,7 @@ func runSQLiteMigrationsV2() error {
 	}
 
 	// Create the database driver
-	dbDriver, err := sqlite.WithInstance(DB, &sqlite.Config{})
+	dbDriver, err := sqlite.WithInstance(DB.DB, &sqlite.Config{})
 	if err != nil {
 		return fmt.Errorf("failed to create SQLite migration driver: %w", err)
 	}
@@ -94,6 +100,37 @@ func runSQLiteMigrationsV2() error {
 		log.Printf("Warning: SQLite migrations are in dirty state at version %d", version)
 	} else {
 		log.Printf("SQLite migrations completed (version: %d)", version)
+	}
+
+	return nil
+}
+
+// runPostgresMigrations runs PostgreSQL migrations using golang-migrate
+func runPostgresMigrations() error {
+	sourceDriver, err := iofs.New(postgresMigrations, "migrations/postgres")
+	if err != nil {
+		return fmt.Errorf("failed to create migration source: %w", err)
+	}
+
+	dbDriver, err := pgxmigrate.WithInstance(DB.DB, &pgxmigrate.Config{})
+	if err != nil {
+		return fmt.Errorf("failed to create PostgreSQL migration driver: %w", err)
+	}
+
+	m, err := migrate.NewWithInstance("iofs", sourceDriver, "pgx5", dbDriver)
+	if err != nil {
+		return fmt.Errorf("failed to create migrate instance: %w", err)
+	}
+
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		return fmt.Errorf("PostgreSQL migration failed: %w", err)
+	}
+
+	version, dirty, _ := m.Version()
+	if dirty {
+		log.Printf("Warning: PostgreSQL migrations are in dirty state at version %d", version)
+	} else {
+		log.Printf("PostgreSQL migrations completed (version: %d)", version)
 	}
 
 	return nil

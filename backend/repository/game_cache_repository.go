@@ -112,7 +112,7 @@ func (r *GameCacheRepository) GetGamesNeedingSync(maxAge, retryDelay time.Durati
 		FROM game_cache
 		WHERE
 			fetched_at < ?
-			OR (fetch_failed = 1 AND fetched_at < ?)
+			OR (fetch_failed = TRUE AND fetched_at < ?)
 		ORDER BY fetched_at ASC`, staleCutoff, retryCutoff)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get games needing sync: %w", err)
@@ -135,25 +135,25 @@ func (r *GameCacheRepository) GetGamesNeedingSync(maxAge, retryDelay time.Durati
 // InsertIfNotExists adds a game to the cache only if it doesn't already exist
 // This is used when a new user joins - we record their games without overwriting existing data
 func (r *GameCacheRepository) InsertIfNotExists(appID int, name string) error {
-	if database.IsSQLite() {
-		_, err := database.DB.Exec(`
+	var query string
+	switch {
+	case database.IsSQLite():
+		query = `
 			INSERT OR IGNORE INTO game_cache (app_id, name, categories, review_score, fetched_at)
-			VALUES (?, ?, '[]', -1, '1970-01-01 00:00:00')`,
-			appID, name,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to insert game if not exists: %w", err)
-		}
-	} else {
+			VALUES (?, ?, '[]', -1, '1970-01-01 00:00:00')`
+	case database.IsPostgres():
+		query = `
+			INSERT INTO game_cache (app_id, name, categories, review_score, fetched_at)
+			VALUES (?, ?, '[]', -1, '1970-01-01 00:00:00+00')
+			ON CONFLICT (app_id) DO NOTHING`
+	default:
 		// MySQL/MariaDB - INSERT IGNORE
-		_, err := database.DB.Exec(`
+		query = `
 			INSERT IGNORE INTO game_cache (app_id, name, categories, review_score, fetched_at)
-			VALUES (?, ?, '[]', -1, '1970-01-01 00:00:00')`,
-			appID, name,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to insert game if not exists: %w", err)
-		}
+			VALUES (?, ?, '[]', -1, '1970-01-01 00:00:00')`
+	}
+	if _, err := database.DB.Exec(query, appID, name); err != nil {
+		return fmt.Errorf("failed to insert game if not exists: %w", err)
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (r *GameCacheRepository) CountGamesNeedingSync(maxAge, retryDelay time.Dura
 		SELECT COUNT(*) FROM game_cache
 		WHERE
 			fetched_at < ?
-			OR (fetch_failed = 1 AND fetched_at < ?)`, staleCutoff, retryCutoff).Scan(&count)
+			OR (fetch_failed = TRUE AND fetched_at < ?)`, staleCutoff, retryCutoff).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count games needing sync: %w", err)
 	}
@@ -202,8 +202,8 @@ func (r *GameCacheRepository) UpsertWithStatus(appID int, name string, categorie
 		price = &GamePriceInfo{ReviewScore: -1}
 	}
 
-	// Use database-specific upsert syntax
-	if database.IsSQLite() {
+	// Use database-specific upsert syntax (SQLite and PostgreSQL share ON CONFLICT)
+	if !database.IsMySQL() {
 		_, err = database.DB.Exec(`
 			INSERT INTO game_cache (app_id, name, categories, is_free, price_cents, original_cents, discount_percent, price_formatted, review_score, fetch_failed, fetched_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)

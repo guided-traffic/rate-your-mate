@@ -77,7 +77,7 @@ backend:
 
 # Database configuration
 database:
-  # Database type: "sqlite" or "mysql"
+  # Database type: "sqlite", "mysql" or "postgres"
   type: sqlite
 
   # SQLite configuration (only used when type=sqlite)
@@ -116,6 +116,49 @@ database:
       caSecret:
         name: ""
         key: "ca.crt"
+
+    # Connection pool configuration
+    pool:
+      maxOpenConns: 25
+      maxIdleConns: 5
+      connMaxLifetime: "5m"
+      connMaxIdleTime: "1m"
+
+  # PostgreSQL configuration (only used when type=postgres)
+  postgres:
+    # External secret for PostgreSQL credentials. Each key can be set
+    # individually; an empty key falls back to the inline value below.
+    # A CloudNativePG cluster's "<cluster>-app" secret works as is:
+    #   name: <cluster>-app
+    #   keys: {host: host, port: port, user: username, password: password, database: dbname}
+    existingSecret:
+      name: ""
+      keys:
+        host: ""      # Leave empty to use inline postgres.host
+        port: ""      # Leave empty to use inline postgres.port
+        user: ""      # e.g. "username"
+        password: ""  # e.g. "password"
+        database: ""  # e.g. "dbname"
+
+    # Inline PostgreSQL configuration (used when the corresponding
+    # existingSecret.keys.* is empty). An inline password is stored in a
+    # Secret created by this chart, never in the pod spec.
+    host: ""
+    port: 5432
+    user: ""
+    password: ""
+    # Created on first start if missing (needs the CREATEDB privilege)
+    database: "rate_your_mate"
+
+    # libpq sslmode: disable, allow, prefer, require, verify-ca, verify-full.
+    # "prefer" falls back to plaintext without notice; use verify-full with
+    # caSecret to authenticate the server.
+    sslMode: prefer
+    # Optional: Secret containing the CA certificate (for verify-ca/verify-full)
+    # CloudNativePG: name: <cluster>-ca, key: ca.crt
+    caSecret:
+      name: ""
+      key: "ca.crt"
 
     # Connection pool configuration
     pool:

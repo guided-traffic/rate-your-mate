@@ -19,7 +19,7 @@ type Config struct {
 	BackendURL  string
 
 	// Database
-	DBType string // "sqlite" or "mysql"
+	DBType string // "sqlite", "mysql" or "postgres"
 	DBPath string // SQLite database path
 
 	// MySQL
@@ -35,6 +35,19 @@ type Config struct {
 	MySQLMaxIdleConns    int
 	MySQLConnMaxLifetime time.Duration
 	MySQLConnMaxIdleTime time.Duration
+
+	// PostgreSQL
+	PostgresHost            string
+	PostgresPort            int
+	PostgresUser            string
+	PostgresPassword        string
+	PostgresDatabase        string
+	PostgresSSLMode         string // libpq sslmode: disable, allow, prefer, require, verify-ca, verify-full
+	PostgresSSLRootCert     string // Path to CA certificate
+	PostgresMaxOpenConns    int
+	PostgresMaxIdleConns    int
+	PostgresConnMaxLifetime time.Duration
+	PostgresConnMaxIdleTime time.Duration
 
 	// Steam
 	SteamAPIKey string
@@ -103,6 +116,19 @@ func Load() *Config {
 		MySQLMaxIdleConns:    getEnvAsInt("MYSQL_MAX_IDLE_CONNS", 5),
 		MySQLConnMaxLifetime: getEnvAsDuration("MYSQL_CONN_MAX_LIFETIME", 5*time.Minute),
 		MySQLConnMaxIdleTime: getEnvAsDuration("MYSQL_CONN_MAX_IDLE_TIME", 1*time.Minute),
+
+		// PostgreSQL
+		PostgresHost:            getEnv("POSTGRES_HOST", "localhost"),
+		PostgresPort:            getEnvAsInt("POSTGRES_PORT", 5432),
+		PostgresUser:            getEnv("POSTGRES_USER", ""),
+		PostgresPassword:        getEnv("POSTGRES_PASSWORD", ""),
+		PostgresDatabase:        getEnv("POSTGRES_DATABASE", "rate_your_mate"),
+		PostgresSSLMode:         getEnv("POSTGRES_SSLMODE", "prefer"),
+		PostgresSSLRootCert:     getEnv("POSTGRES_SSLROOTCERT", ""),
+		PostgresMaxOpenConns:    getEnvAsInt("POSTGRES_MAX_OPEN_CONNS", 25),
+		PostgresMaxIdleConns:    getEnvAsInt("POSTGRES_MAX_IDLE_CONNS", 5),
+		PostgresConnMaxLifetime: getEnvAsDuration("POSTGRES_CONN_MAX_LIFETIME", 5*time.Minute),
+		PostgresConnMaxIdleTime: getEnvAsDuration("POSTGRES_CONN_MAX_IDLE_TIME", 1*time.Minute),
 
 		// Steam & Auth
 		SteamAPIKey:       getEnv("STEAM_API_KEY", ""),
