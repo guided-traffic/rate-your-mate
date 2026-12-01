@@ -23,6 +23,26 @@
     "max_players": 4,
     "notes": "Heave Ho"
   },
+  "4183130": {
+    "max_players": 8,
+    "notes": "WE'RE ALL IN!"
+  },
+  "4069520": {
+    "max_players": 8,
+    "notes": "Super Battle Golf"
+  },
+  "3834090": {
+    "max_players": 6,
+    "notes": "YAPYAP"
+  },
+  "3892270": {
+    "max_players": 6,
+    "notes": "Gamble With Your Friends"
+  },
+  "3314580": {
+    "max_players": 6,
+    "notes": "Trash Day"
+  },
   "1509960": {
     "max_players": 8,
     "notes": "Pico Park"
@@ -55,9 +75,25 @@
     "max_players": 128,
     "notes": "Garry's Mod"
   },
+  "611500": {
+    "max_players": 8,
+    "notes": "Quake Champions"
+  },
   "674940": {
     "max_players": 4,
     "notes": "Stick Fight: The Game"
+  },
+  "2708450": {
+    "max_players": 10,
+    "notes": "Oh Deer"
+  },
+  "1570330": {
+    "max_players": 8,
+    "notes": "West Hunt"
+  },
+  "4704690": {
+    "max_players": 10,
+    "notes": "MECCHA CHAMELEON"
   },
   "469820": {
     "max_players": 8,
@@ -102,5 +138,17 @@
   "924970": {
     "max_players": 4,
     "notes": "Back 4 Blood"
+  },
+  "548430": {
+    "max_players": 4,
+    "notes": "Deep Rock Galactic"
+  },
+  "218620": {
+    "max_players": 4,
+    "notes": "PAYDAY 2"
+  },
+  "505015": {
+    "max_players": 9,
+    "notes": "Runbow - Satura's Space Adventure (DLC)"
   }
 }
