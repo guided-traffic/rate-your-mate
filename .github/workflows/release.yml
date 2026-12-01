@@ -15,8 +15,13 @@ permissions:
   issues: write
 
 jobs:
+  test:
+    name: Test
+    uses: ./.github/workflows/test.yml
+
   semantic-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
     name: Release
     runs-on: self-hosted
     permissions:
