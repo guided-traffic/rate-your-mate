@@ -206,7 +206,8 @@ secrets:
   # Generate with: openssl rand -base64 32
   jwtSecret: ""
   # Optional: Admin password for additional admin panel security
-  # If set, admins must enter this password each time they open the admin panel
+  # If set, the backend requires it on every admin request (header
+  # X-Admin-Password); the admin panel asks for it once per browser session
   adminPassword: ""
 
 ingress:

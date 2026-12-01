@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -13,8 +14,16 @@ const (
 	ContextKeyClaims = "claims"
 )
 
-// AuthMiddleware creates a middleware that validates JWT tokens
-func AuthMiddleware(jwtService *auth.JWTService) gin.HandlerFunc {
+// AccountChecker tells whether the account a valid token was issued for may
+// still use the API. A token outlives a kick (the user row is deleted) and an
+// admin ban (recorded in the database), so the signature alone is not enough.
+type AccountChecker interface {
+	IsAccountActive(userID uint64, steamID string) (bool, error)
+}
+
+// AuthMiddleware creates a middleware that validates JWT tokens and checks
+// that the account behind them still exists and is not banned.
+func AuthMiddleware(jwtService *auth.JWTService, accounts AccountChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Get the Authorization header
 		authHeader := c.GetHeader("Authorization")
@@ -41,6 +50,21 @@ func AuthMiddleware(jwtService *auth.JWTService) gin.HandlerFunc {
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error": "Invalid or expired token",
+			})
+			return
+		}
+
+		active, err := accounts.IsAccountActive(claims.UserID, claims.SteamID)
+		if err != nil {
+			log.Printf("Failed to check account %d: %v", claims.UserID, err)
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to verify account",
+			})
+			return
+		}
+		if !active {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "Account removed or banned",
 			})
 			return
 		}

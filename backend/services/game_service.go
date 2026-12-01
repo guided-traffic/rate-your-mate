@@ -1323,7 +1323,7 @@ func (s *GameService) runSync(progressCallback SyncProgressCallback) {
 		}
 
 		// Fetch game data with progress reporting
-		s.fetchGameCategoriesWithProgress(games, func(processed int, currentGame string) {
+		updated := s.fetchGameCategoriesWithProgress(games, func(processed int, currentGame string) {
 			s.setSyncProgress(true, "fetching_categories", currentGame, processed, totalToFetch)
 			if progressCallback != nil {
 				progressCallback("fetching_categories", currentGame, processed, totalToFetch)
@@ -1341,7 +1341,25 @@ func (s *GameService) runSync(progressCallback SyncProgressCallback) {
 			}
 		}
 
-		log.Printf("GameService: Sync batch complete. Synced %d games (%d multiplayer)", totalToFetch, multiplayerCount)
+		log.Printf("GameService: Sync batch complete. Updated %d of %d games (%d multiplayer)", updated, totalToFetch, multiplayerCount)
+
+		// Another round only makes sense if this one got somewhere. Games that
+		// failed with a transient error stay due and are retried by the next
+		// trigger; starting over at once would only repeat the same failures.
+		if s.isRateLimited() {
+			log.Println("GameService: Rate limited - stopping sync, remaining games are retried later")
+			if progressCallback != nil {
+				progressCallback("complete", "", multiplayerCount, totalToFetch)
+			}
+			return
+		}
+		if updated == 0 {
+			log.Println("GameService: No game could be updated - stopping sync, remaining games are retried later")
+			if progressCallback != nil {
+				progressCallback("complete", "", multiplayerCount, totalToFetch)
+			}
+			return
+		}
 
 		// Check if there are more games to sync (new users may have joined during sync)
 		remainingCount, err := s.gameCacheRepo.CountGamesNeedingSync(gameCacheMaxAge, failedFetchRetryDelay)
@@ -1365,23 +1383,26 @@ func (s *GameService) runSync(progressCallback SyncProgressCallback) {
 	}()
 }
 
-// fetchGameCategoriesWithProgress fetches categories with progress callback
-func (s *GameService) fetchGameCategoriesWithProgress(games []*models.Game, progressCallback func(processed int, currentGame string)) {
+// fetchGameCategoriesWithProgress fetches categories with progress callback.
+// It returns how many games got a new cache entry, either with data or as a
+// recorded failure; games that failed with a transient error are not counted.
+func (s *GameService) fetchGameCategoriesWithProgress(games []*models.Game, progressCallback func(processed int, currentGame string)) int {
 	if len(games) == 0 {
-		return
+		return 0
 	}
 
 	if s.isRateLimited() {
 		log.Printf("Skipping Steam Store API calls - rate limited until %v", s.rateLimiter.pausedUntil)
-		return
+		return 0
 	}
 
 	const delayBetweenRequests = 300 * time.Millisecond
+	updated := 0
 
 	for i, game := range games {
 		if s.isRateLimited() {
 			log.Printf("Rate limit hit - stopping category fetches")
-			return
+			return updated
 		}
 
 		if progressCallback != nil {
@@ -1396,7 +1417,14 @@ func (s *GameService) fetchGameCategoriesWithProgress(games []*models.Game, prog
 				log.Printf("Game %s (%d) appears to be unavailable - caching failure", game.Name, game.AppID)
 				if cacheErr := s.gameCacheRepo.UpsertWithStatus(game.AppID, game.Name, []string{}, nil, true); cacheErr != nil {
 					log.Printf("Failed to cache failed fetch for game %d: %v", game.AppID, cacheErr)
+				} else {
+					updated++
 				}
+			}
+			// Keep the same spacing after a failure as after a success, so a
+			// failing Store is not hit back to back.
+			if !s.isRateLimited() {
+				time.Sleep(delayBetweenRequests)
 			}
 			continue
 		}
@@ -1423,6 +1451,8 @@ func (s *GameService) fetchGameCategoriesWithProgress(games []*models.Game, prog
 		}
 		if err := s.gameCacheRepo.Upsert(game.AppID, game.Name, storeData.Categories, priceInfo); err != nil {
 			log.Printf("Failed to cache game %d: %v", game.AppID, err)
+		} else {
+			updated++
 		}
 
 		time.Sleep(delayBetweenRequests)
@@ -1431,6 +1461,7 @@ func (s *GameService) fetchGameCategoriesWithProgress(games []*models.Game, prog
 	if progressCallback != nil {
 		progressCallback(len(games), "")
 	}
+	return updated
 }
 
 // Helper function to check if a slice contains a string

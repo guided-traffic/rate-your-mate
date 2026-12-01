@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"fmt"
 	"log"
 	"net/http"
@@ -65,50 +67,83 @@ type CountdownResponse struct {
 	CountdownTarget *string `json:"countdown_target,omitempty"` // RFC3339 formatted time, null if not set
 }
 
+// formatCountdown returns the countdown target as RFC3339, or nil if unset.
+func formatCountdown(target time.Time) *string {
+	if target.IsZero() {
+		return nil
+	}
+	formatted := target.Format(time.RFC3339)
+	return &formatted
+}
+
+func settingsResponse(rt config.RuntimeSettings) GetSettingsResponse {
+	return GetSettingsResponse{
+		CreditIntervalMinutes:  rt.CreditIntervalMinutes,
+		CreditMax:              rt.CreditMax,
+		VotingPaused:           rt.VotingPaused,
+		VoteVisibilityMode:     rt.VoteVisibilityMode,
+		MinVotesForRanking:     rt.MinVotesForRanking,
+		NegativeVotingDisabled: rt.NegativeVotingDisabled,
+		CountdownTarget:        formatCountdown(rt.CountdownTarget),
+	}
+}
+
 // GetCountdown returns only the countdown target (public endpoint for login page)
 // GET /api/v1/countdown
 func (h *SettingsHandler) GetCountdown(c *gin.Context) {
-	response := CountdownResponse{}
-	if !h.cfg.CountdownTarget.IsZero() {
-		formatted := h.cfg.CountdownTarget.Format(time.RFC3339)
-		response.CountdownTarget = &formatted
-	}
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, CountdownResponse{
+		CountdownTarget: formatCountdown(h.cfg.Runtime().CountdownTarget),
+	})
 }
 
 // GetVotingStatus returns only the voting paused status (for non-admin users)
 // GET /api/v1/voting-status
 func (h *SettingsHandler) GetVotingStatus(c *gin.Context) {
-	response := VotingStatusResponse{
-		VotingPaused:           h.cfg.VotingPaused,
-		NegativeVotingDisabled: h.cfg.NegativeVotingDisabled,
-	}
-	if !h.cfg.CountdownTarget.IsZero() {
-		formatted := h.cfg.CountdownTarget.Format(time.RFC3339)
-		response.CountdownTarget = &formatted
-	}
-	c.JSON(http.StatusOK, response)
+	rt := h.cfg.Runtime()
+	c.JSON(http.StatusOK, VotingStatusResponse{
+		VotingPaused:           rt.VotingPaused,
+		NegativeVotingDisabled: rt.NegativeVotingDisabled,
+		CountdownTarget:        formatCountdown(rt.CountdownTarget),
+	})
 }
 
 // GetSettings returns the current settings
 // GET /api/v1/admin/settings
 func (h *SettingsHandler) GetSettings(c *gin.Context) {
-	response := GetSettingsResponse{
-		CreditIntervalMinutes:  h.cfg.CreditIntervalMinutes,
-		CreditMax:              h.cfg.CreditMax,
-		VotingPaused:           h.cfg.VotingPaused,
-		VoteVisibilityMode:     h.cfg.VoteVisibilityMode,
-		MinVotesForRanking:     h.cfg.MinVotesForRanking,
-		NegativeVotingDisabled: h.cfg.NegativeVotingDisabled,
-	}
-	if !h.cfg.CountdownTarget.IsZero() {
-		formatted := h.cfg.CountdownTarget.Format(time.RFC3339)
-		response.CountdownTarget = &formatted
-	}
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, settingsResponse(h.cfg.Runtime()))
 }
 
-// UpdateSettings updates the settings (admin only)
+var validVisibilityModes = map[string]bool{"user_choice": true, "all_secret": true, "all_public": true}
+
+// validateSettingsRequest checks every field of req and returns the first
+// error message, or "" if the whole request is valid. It also returns the
+// parsed countdown target.
+func validateSettingsRequest(req *UpdateSettingsRequest) (string, time.Time) {
+	if req.CreditIntervalMinutes != nil && (*req.CreditIntervalMinutes < 1 || *req.CreditIntervalMinutes > 60) {
+		return "credit_interval_minutes must be between 1 and 60", time.Time{}
+	}
+	if req.CreditMax != nil && (*req.CreditMax < 1 || *req.CreditMax > 100) {
+		return "credit_max must be between 1 and 100", time.Time{}
+	}
+	if req.VoteVisibilityMode != nil && !validVisibilityModes[*req.VoteVisibilityMode] {
+		return "vote_visibility_mode must be 'user_choice', 'all_secret', or 'all_public'", time.Time{}
+	}
+	if req.MinVotesForRanking != nil && (*req.MinVotesForRanking < 0 || *req.MinVotesForRanking > 1000) {
+		return "min_votes_for_ranking must be between 0 and 1000", time.Time{}
+	}
+	var countdown time.Time
+	if req.CountdownTarget != nil && *req.CountdownTarget != "" {
+		parsed, err := time.Parse(time.RFC3339, *req.CountdownTarget)
+		if err != nil {
+			return "countdown_target must be in RFC3339 format (e.g., 2024-12-31T18:00:00Z)", time.Time{}
+		}
+		countdown = parsed
+	}
+	return "", countdown
+}
+
+// UpdateSettings updates the settings (admin only). The request is validated
+// as a whole first; a rejected request changes nothing.
 // PUT /api/v1/admin/settings
 func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 	var req UpdateSettingsRequest
@@ -119,148 +154,86 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
-	// Validate and update settings
+	msg, countdown := validateSettingsRequest(&req)
+	if msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+
 	updated := false
-
-	if req.CreditIntervalMinutes != nil {
-		if *req.CreditIntervalMinutes < 1 || *req.CreditIntervalMinutes > 60 {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "credit_interval_minutes must be between 1 and 60",
-			})
-			return
-		}
-		h.cfg.CreditIntervalMinutes = *req.CreditIntervalMinutes
-		updated = true
-		log.Printf("Admin updated credit_interval_minutes to %d", *req.CreditIntervalMinutes)
-	}
-
-	if req.CreditMax != nil {
-		if *req.CreditMax < 1 || *req.CreditMax > 100 {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "credit_max must be between 1 and 100",
-			})
-			return
-		}
-		h.cfg.CreditMax = *req.CreditMax
-		updated = true
-		log.Printf("Admin updated credit_max to %d", *req.CreditMax)
-	}
-
-	if req.VotingPaused != nil {
-		wasAlreadyPaused := h.cfg.VotingPaused
-		h.cfg.VotingPaused = *req.VotingPaused
-		updated = true
-
-		if *req.VotingPaused {
-			// Record when voting was paused
-			h.cfg.VotingPausedAt = time.Now()
-			log.Printf("Admin paused voting at %v", h.cfg.VotingPausedAt)
-		} else if wasAlreadyPaused && !h.cfg.VotingPausedAt.IsZero() {
-			// Voting is being resumed - shift all users' last_credit_at forward
-			// by the pause duration so they don't accumulate time during pause
-			pauseDuration := time.Since(h.cfg.VotingPausedAt)
-			log.Printf("Admin resumed voting after %v pause", pauseDuration)
-
-			// Shift all users' last_credit_at forward by the pause duration
-			if err := h.userRepo.ShiftAllLastCreditAt(pauseDuration); err != nil {
-				log.Printf("Warning: Failed to shift last_credit_at times: %v", err)
-			} else {
-				log.Printf("Shifted all users' last_credit_at forward by %v", pauseDuration)
-			}
-
-			// Reset the paused timestamp
-			h.cfg.VotingPausedAt = time.Time{}
-		} else {
-			log.Printf("Admin resumed voting")
-		}
-	}
-
-	if req.VoteVisibilityMode != nil {
-		validModes := map[string]bool{"user_choice": true, "all_secret": true, "all_public": true}
-		if !validModes[*req.VoteVisibilityMode] {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "vote_visibility_mode must be 'user_choice', 'all_secret', or 'all_public'",
-			})
-			return
-		}
-		h.cfg.VoteVisibilityMode = *req.VoteVisibilityMode
-		updated = true
-		log.Printf("Admin updated vote_visibility_mode to %s", *req.VoteVisibilityMode)
-	}
-
-	if req.MinVotesForRanking != nil {
-		if *req.MinVotesForRanking < 0 || *req.MinVotesForRanking > 1000 {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "min_votes_for_ranking must be between 0 and 1000",
-			})
-			return
-		}
-		h.cfg.MinVotesForRanking = *req.MinVotesForRanking
-		updated = true
-		log.Printf("Admin updated min_votes_for_ranking to %d", *req.MinVotesForRanking)
-	}
-
-	if req.NegativeVotingDisabled != nil {
-		h.cfg.NegativeVotingDisabled = *req.NegativeVotingDisabled
-		updated = true
-		if *req.NegativeVotingDisabled {
-			log.Printf("Admin disabled negative voting")
-		} else {
-			log.Printf("Admin enabled negative voting")
-		}
-	}
-
-	if req.CountdownTarget != nil {
-		if *req.CountdownTarget == "" {
-			// Clear the countdown
-			h.cfg.CountdownTarget = time.Time{}
+	var resumed bool
+	var pauseDuration time.Duration
+	rt := h.cfg.UpdateRuntime(func(r *config.RuntimeSettings) {
+		if req.CreditIntervalMinutes != nil {
+			r.CreditIntervalMinutes = *req.CreditIntervalMinutes
 			updated = true
-			log.Printf("Admin cleared countdown target")
-		} else {
-			// Parse and set the countdown
-			parsedTime, err := time.Parse(time.RFC3339, *req.CountdownTarget)
-			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{
-					"error": "countdown_target must be in RFC3339 format (e.g., 2024-12-31T18:00:00Z)",
-				})
-				return
-			}
-			h.cfg.CountdownTarget = parsedTime
+		}
+		if req.CreditMax != nil {
+			r.CreditMax = *req.CreditMax
 			updated = true
-			log.Printf("Admin set countdown target to %v", parsedTime)
+		}
+		if req.VotingPaused != nil {
+			wasAlreadyPaused := r.VotingPaused
+			r.VotingPaused = *req.VotingPaused
+			updated = true
+			if *req.VotingPaused {
+				// Record when voting was paused
+				r.VotingPausedAt = time.Now()
+			} else if wasAlreadyPaused && !r.VotingPausedAt.IsZero() {
+				// Voting is being resumed: the pause must not count towards credits
+				resumed = true
+				pauseDuration = time.Since(r.VotingPausedAt)
+				r.VotingPausedAt = time.Time{}
+			}
+		}
+		if req.VoteVisibilityMode != nil {
+			r.VoteVisibilityMode = *req.VoteVisibilityMode
+			updated = true
+		}
+		if req.MinVotesForRanking != nil {
+			r.MinVotesForRanking = *req.MinVotesForRanking
+			updated = true
+		}
+		if req.NegativeVotingDisabled != nil {
+			r.NegativeVotingDisabled = *req.NegativeVotingDisabled
+			updated = true
+		}
+		if req.CountdownTarget != nil {
+			// An empty string clears the countdown
+			r.CountdownTarget = countdown
+			updated = true
+		}
+	})
+
+	if updated {
+		log.Printf("Admin updated settings: interval=%d max=%d paused=%v visibility=%s min_votes=%d negative_disabled=%v countdown=%v",
+			rt.CreditIntervalMinutes, rt.CreditMax, rt.VotingPaused, rt.VoteVisibilityMode, rt.MinVotesForRanking, rt.NegativeVotingDisabled, rt.CountdownTarget)
+	}
+
+	if resumed {
+		// Shift all users' last_credit_at forward by the pause duration so
+		// they don't accumulate time during the pause
+		log.Printf("Admin resumed voting after %v pause", pauseDuration)
+		if err := h.userRepo.ShiftAllLastCreditAt(pauseDuration); err != nil {
+			log.Printf("Warning: Failed to shift last_credit_at times: %v", err)
+		} else {
+			log.Printf("Shifted all users' last_credit_at forward by %v", pauseDuration)
 		}
 	}
 
 	// Broadcast settings change to all connected clients
 	if updated {
-		var countdownTarget *string
-		if !h.cfg.CountdownTarget.IsZero() {
-			formatted := h.cfg.CountdownTarget.Format(time.RFC3339)
-			countdownTarget = &formatted
-		}
 		h.wsHub.BroadcastSettingsUpdate(&websocket.SettingsPayload{
-			CreditIntervalMinutes:  h.cfg.CreditIntervalMinutes,
-			CreditMax:              h.cfg.CreditMax,
-			VotingPaused:           h.cfg.VotingPaused,
-			VoteVisibilityMode:     h.cfg.VoteVisibilityMode,
-			NegativeVotingDisabled: h.cfg.NegativeVotingDisabled,
-			CountdownTarget:        countdownTarget,
+			CreditIntervalMinutes:  rt.CreditIntervalMinutes,
+			CreditMax:              rt.CreditMax,
+			VotingPaused:           rt.VotingPaused,
+			VoteVisibilityMode:     rt.VoteVisibilityMode,
+			NegativeVotingDisabled: rt.NegativeVotingDisabled,
+			CountdownTarget:        formatCountdown(rt.CountdownTarget),
 		})
 	}
 
-	response := GetSettingsResponse{
-		CreditIntervalMinutes:  h.cfg.CreditIntervalMinutes,
-		CreditMax:              h.cfg.CreditMax,
-		VotingPaused:           h.cfg.VotingPaused,
-		VoteVisibilityMode:     h.cfg.VoteVisibilityMode,
-		MinVotesForRanking:     h.cfg.MinVotesForRanking,
-		NegativeVotingDisabled: h.cfg.NegativeVotingDisabled,
-	}
-	if !h.cfg.CountdownTarget.IsZero() {
-		formatted := h.cfg.CountdownTarget.Format(time.RFC3339)
-		response.CountdownTarget = &formatted
-	}
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, settingsResponse(rt))
 }
 
 // ResetAllCreditsResponse represents the response for POST /admin/credits/reset
@@ -301,7 +274,7 @@ func (h *SettingsHandler) ResetAllCredits(c *gin.Context) {
 // GiveEveryoneCredit gives each user 1 credit
 // POST /api/v1/admin/credits/give
 func (h *SettingsHandler) GiveEveryoneCredit(c *gin.Context) {
-	usersAffected, err := h.userRepo.GiveEveryoneCredit(h.cfg.CreditMax)
+	usersAffected, err := h.userRepo.GiveEveryoneCredit(h.cfg.Runtime().CreditMax)
 	if err != nil {
 		log.Printf("Error giving everyone credit: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -341,8 +314,39 @@ func (h *SettingsHandler) AdminMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		// With ADMIN_PASSWORD set, every admin request carries the password.
+		// Only the two routes of the password gate itself are exempt, so a
+		// newly added admin route is protected by default.
+		if h.cfg.AdminPassword != "" && !adminPasswordExempt[c.FullPath()] &&
+			!adminPasswordMatches(c.GetHeader(AdminPasswordHeader), h.cfg.AdminPassword) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":             "Admin password required",
+				"password_required": true,
+			})
+			c.Abort()
+			return
+		}
+
 		c.Next()
 	}
+}
+
+// AdminPasswordHeader carries ADMIN_PASSWORD on admin requests.
+const AdminPasswordHeader = "X-Admin-Password"
+
+// adminPasswordExempt lists the admin routes that work without the password:
+// the frontend needs them to show and check the password gate.
+var adminPasswordExempt = map[string]bool{
+	"/api/v1/admin/password-required": true,
+	"/api/v1/admin/verify-password":   true,
+}
+
+// adminPasswordMatches compares in constant time. Hashing first makes the
+// comparison independent of the length of either value.
+func adminPasswordMatches(given, want string) bool {
+	g := sha256.Sum256([]byte(given))
+	w := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(g[:], w[:]) == 1
 }
 
 // VerifyAdminPasswordRequest represents the request body for POST /admin/verify-password
@@ -370,7 +374,7 @@ func (h *SettingsHandler) VerifyAdminPassword(c *gin.Context) {
 		return
 	}
 
-	if req.Password == h.cfg.AdminPassword {
+	if adminPasswordMatches(req.Password, h.cfg.AdminPassword) {
 		log.Printf("Admin password verified successfully")
 		c.JSON(http.StatusOK, gin.H{
 			"valid":             true,
@@ -396,8 +400,8 @@ func (h *SettingsHandler) CheckAdminPasswordRequired(c *gin.Context) {
 
 // DeleteAllVotesResponse represents the response for POST /admin/votes/delete-all
 type DeleteAllVotesResponse struct {
-	Message       string `json:"message"`
-	VotesDeleted  int64  `json:"votes_deleted"`
+	Message      string `json:"message"`
+	VotesDeleted int64  `json:"votes_deleted"`
 }
 
 // DeleteAllVotes deletes all votes from the database

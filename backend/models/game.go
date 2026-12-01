@@ -12,11 +12,11 @@ type Game struct {
 	Owners          []string `json:"owners"`            // Steam IDs of owners
 	IsPinned        bool     `json:"is_pinned"`         // Whether this game is pinned/featured
 	// Price information
-	IsFree          bool   `json:"is_free"`           // True if free-to-play
-	PriceCents      int    `json:"price_cents"`       // Current price in cents (e.g., 5999 = 59.99€)
-	OriginalCents   int    `json:"original_cents"`    // Original price before discount
-	DiscountPercent int    `json:"discount_percent"`  // Discount percentage (0-100)
-	PriceFormatted  string `json:"price_formatted"`   // Formatted price string (e.g., "59,99€" or "Free")
+	IsFree          bool   `json:"is_free"`          // True if free-to-play
+	PriceCents      int    `json:"price_cents"`      // Current price in cents (e.g., 5999 = 59.99€)
+	OriginalCents   int    `json:"original_cents"`   // Original price before discount
+	DiscountPercent int    `json:"discount_percent"` // Discount percentage (0-100)
+	PriceFormatted  string `json:"price_formatted"`  // Formatted price string (e.g., "59,99€" or "Free")
 	// Review information
 	ReviewScore int `json:"review_score"` // Percentage of positive reviews (0-100), -1 if not enough reviews
 	// Custom metadata (manually curated)

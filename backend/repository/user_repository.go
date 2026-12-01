@@ -360,6 +360,23 @@ func (r *UserRepository) GetAllForAdmin() ([]models.AdminUserInfo, error) {
 	return users, nil
 }
 
+// IsAccountActive reports whether the user with this ID and Steam ID still
+// exists and is not on the ban list. It runs on every authenticated request:
+// one query over the users primary key and the banned_users steam_id index.
+func (r *UserRepository) IsAccountActive(userID uint64, steamID string) (bool, error) {
+	var count int
+	err := database.DB.QueryRow(`
+		SELECT COUNT(*) FROM users u
+		WHERE u.id = ? AND u.steam_id = ?
+			AND NOT EXISTS (SELECT 1 FROM banned_users b WHERE b.steam_id = u.steam_id)`,
+		userID, steamID,
+	).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("failed to check account status: %w", err)
+	}
+	return count > 0, nil
+}
+
 // IsBanned checks if a Steam ID is banned
 func (r *UserRepository) IsBanned(steamID string) (bool, error) {
 	var count int

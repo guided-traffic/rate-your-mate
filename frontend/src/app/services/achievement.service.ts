@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, map, tap } from 'rxjs';
+import { Observable, map, shareReplay, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Achievement, AchievementsResponse } from '../models/achievement.model';
 
@@ -10,18 +10,26 @@ import { Achievement, AchievementsResponse } from '../models/achievement.model';
 export class AchievementService {
   private achievementsCache = signal<Map<string, Achievement>>(new Map());
 
-  constructor(private http: HttpClient) {}
+  // Achievements are a static list compiled into the backend, so one request per session suffices.
+  // shareReplay hands the in-flight or completed response to every caller (app start, /rate);
+  // after an error the next subscriber triggers a new request.
+  private readonly response$: Observable<AchievementsResponse>;
 
-  getAll(): Observable<AchievementsResponse> {
-    return this.http.get<AchievementsResponse>(`${environment.apiUrl}/achievements`)
+  constructor(private http: HttpClient) {
+    this.response$ = this.http.get<AchievementsResponse>(`${environment.apiUrl}/achievements`)
       .pipe(
         tap(response => {
           // Cache all achievements
           const cache = new Map<string, Achievement>();
           response.achievements.forEach(a => cache.set(a.id, a));
           this.achievementsCache.set(cache);
-        })
+        }),
+        shareReplay(1)
       );
+  }
+
+  getAll(): Observable<AchievementsResponse> {
+    return this.response$;
   }
 
   getById(id: string): Observable<Achievement> {

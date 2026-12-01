@@ -684,11 +684,12 @@ export class HeaderComponent implements OnInit, OnDestroy {
     );
   });
 
-  // Dynamic axis calculation
+  // Dynamic axis calculation. Both ends cover total_score (marker) and net_votes (start of
+  // the bonus stripe), so the stripe never extends past the chart.
   private axisMin = computed(() => {
     const players = this.allPlayers();
     if (players.length === 0) return 0;
-    const minScore = Math.min(...players.map(p => p.total_score));
+    const minScore = Math.min(...players.flatMap(p => [p.total_score, p.net_votes]));
     // If someone is negative, extend axis to include them (rounded down to nearest 5)
     if (minScore < 0) {
       return Math.floor(minScore / 5) * 5;
@@ -699,7 +700,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private axisMax = computed(() => {
     const players = this.allPlayers();
     if (players.length === 0) return 10;
-    const maxScore = Math.max(...players.map(p => p.total_score), 0);
+    const maxScore = Math.max(...players.flatMap(p => [p.total_score, p.net_votes]), 0);
     // Start at 10, then increase in 5er steps if someone exceeds
     if (maxScore >= 10) {
       return Math.ceil(maxScore / 5) * 5;

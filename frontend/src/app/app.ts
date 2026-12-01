@@ -55,8 +55,9 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    // Load achievements cache for tooltips in chat
-    this.achievementService.loadCache();
+    // Load achievements cache for tooltips in chat. The endpoint is public, so this
+    // is safe before login; errors are left to the next caller (e.g. /rate) to retry.
+    this.achievementService.loadCache().subscribe({ error: () => {} });
   }
 
   ngOnDestroy(): void {

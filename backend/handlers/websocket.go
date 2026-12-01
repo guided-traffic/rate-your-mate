@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/guided-traffic/rate-your-mate/backend/auth"
+	"github.com/guided-traffic/rate-your-mate/backend/middleware"
 	"github.com/guided-traffic/rate-your-mate/backend/websocket"
 )
 
@@ -12,13 +14,15 @@ import (
 type WebSocketHandler struct {
 	hub        *websocket.Hub
 	jwtService *auth.JWTService
+	accounts   middleware.AccountChecker
 }
 
 // NewWebSocketHandler creates a new WebSocket handler
-func NewWebSocketHandler(hub *websocket.Hub, jwtService *auth.JWTService) *WebSocketHandler {
+func NewWebSocketHandler(hub *websocket.Hub, jwtService *auth.JWTService, accounts middleware.AccountChecker) *WebSocketHandler {
 	return &WebSocketHandler{
 		hub:        hub,
 		jwtService: jwtService,
+		accounts:   accounts,
 	}
 }
 
@@ -40,6 +44,23 @@ func (h *WebSocketHandler) HandleConnection(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error": "Invalid token",
+		})
+		return
+	}
+
+	// Same account check as the auth middleware: kicked and banned users
+	// must not keep receiving live updates.
+	active, err := h.accounts.IsAccountActive(claims.UserID, claims.SteamID)
+	if err != nil {
+		log.Printf("Failed to check account %d: %v", claims.UserID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to verify account",
+		})
+		return
+	}
+	if !active {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Account removed or banned",
 		})
 		return
 	}

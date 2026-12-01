@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -84,7 +85,68 @@ type Config struct {
 
 	// Countdown
 	CountdownTarget time.Time // Target time for countdown (when it reaches zero, voting pause is lifted)
+
+	// mu guards the fields in RuntimeSettings. Admins and the countdown watcher
+	// change them while requests read them, so after Load they are accessed
+	// only through Runtime and UpdateRuntime.
+	mu sync.RWMutex
 }
+
+// RuntimeSettings are the settings that change while the server runs: admins
+// edit them through PUT /admin/settings and the countdown watcher lifts the
+// voting pause.
+type RuntimeSettings struct {
+	CreditIntervalMinutes  int
+	CreditMax              int
+	VotingPaused           bool
+	VotingPausedAt         time.Time
+	VoteVisibilityMode     string
+	NegativeVotingDisabled bool
+	MinVotesForRanking     int
+	CountdownTarget        time.Time
+}
+
+// Runtime returns a consistent copy of the runtime settings.
+func (c *Config) Runtime() RuntimeSettings {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.runtimeLocked()
+}
+
+// UpdateRuntime applies fn to the runtime settings atomically and returns the
+// result. fn must not block; side effects belong after the call.
+func (c *Config) UpdateRuntime(fn func(*RuntimeSettings)) RuntimeSettings {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.runtimeLocked()
+	fn(&r)
+	c.CreditIntervalMinutes = r.CreditIntervalMinutes
+	c.CreditMax = r.CreditMax
+	c.VotingPaused = r.VotingPaused
+	c.VotingPausedAt = r.VotingPausedAt
+	c.VoteVisibilityMode = r.VoteVisibilityMode
+	c.NegativeVotingDisabled = r.NegativeVotingDisabled
+	c.MinVotesForRanking = r.MinVotesForRanking
+	c.CountdownTarget = r.CountdownTarget
+	return r
+}
+
+func (c *Config) runtimeLocked() RuntimeSettings {
+	return RuntimeSettings{
+		CreditIntervalMinutes:  c.CreditIntervalMinutes,
+		CreditMax:              c.CreditMax,
+		VotingPaused:           c.VotingPaused,
+		VotingPausedAt:         c.VotingPausedAt,
+		VoteVisibilityMode:     c.VoteVisibilityMode,
+		NegativeVotingDisabled: c.NegativeVotingDisabled,
+		MinVotesForRanking:     c.MinVotesForRanking,
+		CountdownTarget:        c.CountdownTarget,
+	}
+}
+
+// minCreditIntervalMinutes is the shortest credit interval; the credit
+// service divides by it.
+const minCreditIntervalMinutes = 1
 
 // Load reads configuration from environment variables
 func Load() *Config {
@@ -171,6 +233,10 @@ func (c *Config) validate() {
 	}
 	if c.JWTSecret == "" {
 		log.Fatal("FATAL: JWT_SECRET must be set")
+	}
+	if c.CreditIntervalMinutes < minCreditIntervalMinutes {
+		log.Printf("WARNING: CREDIT_INTERVAL_MINUTES=%d is below the minimum, using %d", c.CreditIntervalMinutes, minCreditIntervalMinutes)
+		c.CreditIntervalMinutes = minCreditIntervalMinutes
 	}
 	for _, id := range c.BannedSteamIDs {
 		if slices.Contains(c.AdminSteamIDs, id) {

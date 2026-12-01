@@ -72,21 +72,21 @@ type SettingsPayload struct {
 	CreditIntervalMinutes  int     `json:"credit_interval_minutes"`
 	CreditMax              int     `json:"credit_max"`
 	VotingPaused           bool    `json:"voting_paused"`
-	VoteVisibilityMode     string  `json:"vote_visibility_mode"`     // "user_choice", "all_secret", "all_public"
-	NegativeVotingDisabled bool    `json:"negative_voting_disabled"` // When true, negative achievements cannot be voted
+	VoteVisibilityMode     string  `json:"vote_visibility_mode"`       // "user_choice", "all_secret", "all_public"
+	NegativeVotingDisabled bool    `json:"negative_voting_disabled"`   // When true, negative achievements cannot be voted
 	CountdownTarget        *string `json:"countdown_target,omitempty"` // RFC3339 formatted time, null if not set
 }
 
 // ChatMessagePayload contains chat message information for broadcasts
 type ChatMessagePayload struct {
-	ID           uint64        `json:"id"`
-	UserID       uint64        `json:"user_id"`
-	Username     string        `json:"username"`
-	SteamID      string        `json:"steam_id"`
-	AvatarSmall  string        `json:"avatar_small"`
-	Message      string        `json:"message"`
-	Achievements interface{}   `json:"achievements"` // Achievement badges at time of message
-	CreatedAt    string        `json:"created_at"`
+	ID           uint64      `json:"id"`
+	UserID       uint64      `json:"user_id"`
+	Username     string      `json:"username"`
+	SteamID      string      `json:"steam_id"`
+	AvatarSmall  string      `json:"avatar_small"`
+	Message      string      `json:"message"`
+	Achievements interface{} `json:"achievements"` // Achievement badges at time of message
+	CreatedAt    string      `json:"created_at"`
 }
 
 // Client represents a connected WebSocket client
@@ -101,8 +101,8 @@ type Client struct {
 
 // Hub maintains the set of active clients and broadcasts messages
 type Hub struct {
-	// Registered clients by user ID
-	clients map[uint64]*Client
+	// Registered clients by user ID; a user has one client per open tab
+	clients map[uint64]map[*Client]bool
 
 	// All clients for broadcast
 	allClients map[*Client]bool
@@ -131,7 +131,7 @@ type UserMessage struct {
 // NewHub creates a new Hub
 func NewHub() *Hub {
 	return &Hub{
-		clients:    make(map[uint64]*Client),
+		clients:    make(map[uint64]map[*Client]bool),
 		allClients: make(map[*Client]bool),
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
@@ -140,56 +140,72 @@ func NewHub() *Hub {
 	}
 }
 
-// Run starts the hub's main loop
+// Run starts the hub's main loop. Run is the only writer of the client
+// maps and holds the write lock for every change; readers take the read lock.
 func (h *Hub) Run() {
 	for {
 		select {
 		case client := <-h.register:
 			h.mutex.Lock()
-			h.clients[client.userID] = client
+			if h.clients[client.userID] == nil {
+				h.clients[client.userID] = make(map[*Client]bool)
+			}
+			h.clients[client.userID][client] = true
 			h.allClients[client] = true
 			h.mutex.Unlock()
 			log.Printf("WebSocket: Client connected - User %d (%s)", client.userID, client.username)
 
 		case client := <-h.unregister:
 			h.mutex.Lock()
-			if _, ok := h.allClients[client]; ok {
-				delete(h.allClients, client)
-				delete(h.clients, client.userID)
-				close(client.send)
+			if h.removeLocked(client) {
 				log.Printf("WebSocket: Client disconnected - User %d (%s)", client.userID, client.username)
 			}
 			h.mutex.Unlock()
 
 		case message := <-h.broadcast:
-			h.mutex.RLock()
+			h.mutex.Lock()
 			for client := range h.allClients {
-				select {
-				case client.send <- message:
-				default:
-					// Client send buffer full, close connection
-					close(client.send)
-					delete(h.allClients, client)
-					delete(h.clients, client.userID)
-				}
+				h.sendLocked(client, message)
 			}
-			h.mutex.RUnlock()
+			h.mutex.Unlock()
 
 		case userMsg := <-h.sendToUser:
-			h.mutex.RLock()
-			if client, ok := h.clients[userMsg.UserID]; ok {
-				select {
-				case client.send <- userMsg.Message:
-				default:
-					// Client send buffer full
-					close(client.send)
-					delete(h.allClients, client)
-					delete(h.clients, client.userID)
-				}
+			h.mutex.Lock()
+			for client := range h.clients[userMsg.UserID] {
+				h.sendLocked(client, userMsg.Message)
 			}
-			h.mutex.RUnlock()
+			h.mutex.Unlock()
 		}
 	}
+}
+
+// sendLocked queues message for client without blocking. A client whose
+// buffer is full is dropped so it cannot hold up everybody else. The caller
+// holds the write lock.
+func (h *Hub) sendLocked(client *Client, message []byte) {
+	select {
+	case client.send <- message:
+	default:
+		h.removeLocked(client)
+	}
+}
+
+// removeLocked unregisters client and closes its send channel, once. It
+// leaves other clients of the same user in place and reports whether client
+// was registered. The caller holds the write lock.
+func (h *Hub) removeLocked(client *Client) bool {
+	if !h.allClients[client] {
+		return false
+	}
+	delete(h.allClients, client)
+	if userClients := h.clients[client.userID]; userClients != nil {
+		delete(userClients, client)
+		if len(userClients) == 0 {
+			delete(h.clients, client.userID)
+		}
+	}
+	close(client.send)
+	return true
 }
 
 // BroadcastVote sends a new vote notification to all clients
@@ -379,11 +395,11 @@ func (h *Hub) BroadcastNewKing(userID uint64, username string, avatar string) {
 
 // GamesSyncProgressPayload contains progress info for game library sync
 type GamesSyncProgressPayload struct {
-	Phase         string `json:"phase"`          // "fetching_users", "fetching_categories", "complete"
-	CurrentGame   string `json:"current_game"`   // Name of current game being processed
-	ProcessedCount int   `json:"processed_count"` // Number of games processed so far
-	TotalCount    int    `json:"total_count"`    // Total games to process
-	Percentage    int    `json:"percentage"`     // 0-100
+	Phase          string `json:"phase"`           // "fetching_users", "fetching_categories", "complete"
+	CurrentGame    string `json:"current_game"`    // Name of current game being processed
+	ProcessedCount int    `json:"processed_count"` // Number of games processed so far
+	TotalCount     int    `json:"total_count"`     // Total games to process
+	Percentage     int    `json:"percentage"`      // 0-100
 }
 
 // BroadcastGamesSyncProgress notifies all clients about game sync progress

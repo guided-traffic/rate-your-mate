@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/guided-traffic/rate-your-mate/backend/config"
@@ -13,6 +14,9 @@ import (
 	"github.com/guided-traffic/rate-your-mate/backend/services"
 	"github.com/guided-traffic/rate-your-mate/backend/websocket"
 )
+
+// maxCommentLength is the longest vote comment, in characters.
+const maxCommentLength = 160
 
 // VoteHandler handles vote-related endpoints
 type VoteHandler struct {
@@ -37,8 +41,10 @@ func NewVoteHandler(voteRepo *repository.VoteRepository, userRepo *repository.Us
 // Create creates a new vote
 // POST /api/v1/votes
 func (h *VoteHandler) Create(c *gin.Context) {
+	rt := h.cfg.Runtime()
+
 	// Check if voting is paused
-	if h.cfg.VotingPaused {
+	if rt.VotingPaused {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "Voting is currently paused by admin",
 		})
@@ -73,7 +79,7 @@ func (h *VoteHandler) Create(c *gin.Context) {
 
 	// Check if negative voting is disabled
 	achievement, _ := models.GetAchievement(req.AchievementID)
-	if h.cfg.NegativeVotingDisabled && !achievement.IsPositive {
+	if rt.NegativeVotingDisabled && !achievement.IsPositive {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "Negative voting is currently disabled by admin",
 		})
@@ -118,12 +124,31 @@ func (h *VoteHandler) Create(c *gin.Context) {
 		return
 	}
 
+	// Validate comment length (max 160 characters) before anything is charged
+	var comment *string
+	if req.Comment != nil && len(*req.Comment) > 0 {
+		if utf8.RuneCountInString(*req.Comment) > maxCommentLength {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "Comment must be at most 160 characters",
+			})
+			return
+		}
+		comment = req.Comment
+	}
+
 	// Check and update credits for current user
 	fromUser, err := h.userRepo.GetByID(fromUserID)
 	if err != nil {
 		log.Printf("Failed to load current user: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to process vote",
+		})
+		return
+	}
+	if fromUser == nil {
+		// The token outlived the account (kicked or banned).
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "Account removed or banned",
 		})
 		return
 	}
@@ -135,7 +160,9 @@ func (h *VoteHandler) Create(c *gin.Context) {
 	}
 
 	// Reload user to get updated credits
-	fromUser, _ = h.userRepo.GetByID(fromUserID)
+	if reloaded, err := h.userRepo.GetByID(fromUserID); err == nil && reloaded != nil {
+		fromUser = reloaded
+	}
 
 	// Check if user has enough credits for the requested points
 	if !h.creditService.CanAffordVoteWithPoints(fromUser, points) {
@@ -172,18 +199,6 @@ func (h *VoteHandler) Create(c *gin.Context) {
 		isSecret = *req.IsSecret
 	}
 
-	// Validate comment length (max 160 characters)
-	var comment *string
-	if req.Comment != nil && len(*req.Comment) > 0 {
-		if len(*req.Comment) > 160 {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "Comment must be at most 160 characters",
-			})
-			return
-		}
-		comment = req.Comment
-	}
-
 	// Create a single vote with points value
 	vote := &models.Vote{
 		FromUserID:    fromUserID,
@@ -214,7 +229,7 @@ func (h *VoteHandler) Create(c *gin.Context) {
 
 		// Determine if sender should be anonymized based on visibility mode
 		shouldAnonymize := false
-		switch h.cfg.VoteVisibilityMode {
+		switch rt.VoteVisibilityMode {
 		case "all_secret":
 			shouldAnonymize = true
 		case "all_public":
@@ -270,7 +285,9 @@ func (h *VoteHandler) Create(c *gin.Context) {
 	}
 
 	// Return updated credits
-	fromUser, _ = h.userRepo.GetByID(fromUserID)
+	if reloaded, err := h.userRepo.GetByID(fromUserID); err == nil && reloaded != nil {
+		fromUser = reloaded
+	}
 
 	c.JSON(http.StatusCreated, gin.H{
 		"vote":    voteDetails,
@@ -295,8 +312,9 @@ func (h *VoteHandler) GetTimeline(c *gin.Context) {
 	}
 
 	// Apply visibility mode to all votes
+	visibilityMode := h.cfg.Runtime().VoteVisibilityMode
 	for i := range votes {
-		votes[i].ApplyVisibilityMode(h.cfg.VoteVisibilityMode)
+		votes[i].ApplyVisibilityMode(visibilityMode)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -364,11 +382,12 @@ func (h *VoteHandler) GetGlobalRanking(c *gin.Context) {
 		totalVotes = 0
 	}
 
+	minVotes := h.cfg.Runtime().MinVotesForRanking
 	c.JSON(http.StatusOK, GlobalRankingResponse{
 		Rankings:           rankings,
 		TotalVotes:         totalVotes,
-		MinVotesForRanking: h.cfg.MinVotesForRanking,
-		RankingActive:      totalVotes >= h.cfg.MinVotesForRanking,
+		MinVotesForRanking: minVotes,
+		RankingActive:      totalVotes >= minVotes,
 	})
 }
 
@@ -389,15 +408,16 @@ func (h *VoteHandler) GetMyRanking(c *gin.Context) {
 		totalVotes = 0
 	}
 
-	rankingActive := totalVotes >= h.cfg.MinVotesForRanking
+	minVotes := h.cfg.Runtime().MinVotesForRanking
+	rankingActive := totalVotes >= minVotes
 
 	// If ranking is not active yet, return early
 	if !rankingActive {
 		c.JSON(http.StatusOK, gin.H{
-			"rank":               nil,
-			"total_votes":        totalVotes,
-			"min_votes_for_ranking": h.cfg.MinVotesForRanking,
-			"ranking_active":     false,
+			"rank":                  nil,
+			"total_votes":           totalVotes,
+			"min_votes_for_ranking": minVotes,
+			"ranking_active":        false,
 		})
 		return
 	}
@@ -412,10 +432,10 @@ func (h *VoteHandler) GetMyRanking(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"rank":               ranking,
-		"total_votes":        totalVotes,
-		"min_votes_for_ranking": h.cfg.MinVotesForRanking,
-		"ranking_active":     true,
+		"rank":                  ranking,
+		"total_votes":           totalVotes,
+		"min_votes_for_ranking": minVotes,
+		"ranking_active":        true,
 	})
 }
 

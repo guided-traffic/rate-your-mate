@@ -26,8 +26,10 @@ func NewCreditService(cfg *config.Config, userRepo *repository.UserRepository) *
 // Returns the updated credit count
 // Note: When voting is paused, no new credits are generated
 func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error) {
+	rt := s.cfg.Runtime()
+
 	// If voting is paused, don't generate new credits
-	if s.cfg.VotingPaused {
+	if rt.VotingPaused {
 		return user.Credits, nil
 	}
 
@@ -35,7 +37,7 @@ func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error
 
 	// Calculate time elapsed since last credit was given
 	elapsed := now.Sub(user.LastCreditAt)
-	intervalDuration := time.Duration(s.cfg.CreditIntervalMinutes) * time.Minute
+	intervalDuration := time.Duration(rt.CreditIntervalMinutes) * time.Minute
 
 	// Calculate how many new credits should be added
 	newCredits := int(elapsed / intervalDuration)
@@ -47,14 +49,14 @@ func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error
 
 	// Calculate total credits (capped at max)
 	totalCredits := user.Credits + newCredits
-	if totalCredits > s.cfg.CreditMax {
-		totalCredits = s.cfg.CreditMax
+	if totalCredits > rt.CreditMax {
+		totalCredits = rt.CreditMax
 	}
 
 	// Calculate new last_credit_at time
 	// We move it forward by the number of intervals used
 	creditsActuallyAdded := totalCredits - user.Credits
-	if creditsActuallyAdded > 0 || totalCredits == s.cfg.CreditMax {
+	if creditsActuallyAdded > 0 || totalCredits == rt.CreditMax {
 		// Move last_credit_at forward
 		newLastCreditAt := user.LastCreditAt.Add(time.Duration(newCredits) * intervalDuration)
 
@@ -79,16 +81,18 @@ func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error
 // Returns 0 if the user is at max credits
 // Returns -1 if voting is paused (credit generation is disabled)
 func (s *CreditService) GetTimeUntilNextCredit(user *models.User) time.Duration {
+	rt := s.cfg.Runtime()
+
 	// If voting is paused, credit generation is disabled
-	if s.cfg.VotingPaused {
+	if rt.VotingPaused {
 		return -1
 	}
 
-	if user.Credits >= s.cfg.CreditMax {
+	if user.Credits >= rt.CreditMax {
 		return 0
 	}
 
-	intervalDuration := time.Duration(s.cfg.CreditIntervalMinutes) * time.Minute
+	intervalDuration := time.Duration(rt.CreditIntervalMinutes) * time.Minute
 	nextCreditAt := user.LastCreditAt.Add(intervalDuration)
 
 	remaining := time.Until(nextCreditAt)

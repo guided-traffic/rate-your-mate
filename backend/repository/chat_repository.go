@@ -60,15 +60,7 @@ func (r *ChatRepository) GetRecent(limit int) ([]models.ChatMessageWithUser, err
 			return nil, fmt.Errorf("failed to scan chat message row: %w", err)
 		}
 
-		// Parse achievements JSON
-		if achievementsJSON != "" && achievementsJSON != "[]" {
-			if err := json.Unmarshal([]byte(achievementsJSON), &m.Achievements); err != nil {
-				// If parsing fails, just leave it empty
-				m.Achievements = []models.AchievementBadge{}
-			}
-		} else {
-			m.Achievements = []models.AchievementBadge{}
-		}
+		m.Achievements = parseBadges(achievementsJSON)
 
 		messages = append(messages, m)
 	}
@@ -96,16 +88,20 @@ func (r *ChatRepository) GetByID(id uint64) (*models.ChatMessageWithUser, error)
 		return nil, fmt.Errorf("failed to get chat message: %w", err)
 	}
 
-	// Parse achievements JSON
-	if achievementsJSON != "" && achievementsJSON != "[]" {
-		if err := json.Unmarshal([]byte(achievementsJSON), &m.Achievements); err != nil {
-			m.Achievements = []models.AchievementBadge{}
-		}
-	} else {
-		m.Achievements = []models.AchievementBadge{}
-	}
+	m.Achievements = parseBadges(achievementsJSON)
 
 	return &m, nil
+}
+
+// parseBadges decodes the stored badge snapshot. It always returns a non-nil
+// slice: empty, unparsable and JSON null snapshots (stored by older versions
+// for users without votes) all become an empty list.
+func parseBadges(achievementsJSON string) []models.AchievementBadge {
+	var badges []models.AchievementBadge
+	if err := json.Unmarshal([]byte(achievementsJSON), &badges); err != nil || badges == nil {
+		return []models.AchievementBadge{}
+	}
+	return badges
 }
 
 // GetUserAchievementBadges returns the current achievement badges for a user (aggregated votes received)
