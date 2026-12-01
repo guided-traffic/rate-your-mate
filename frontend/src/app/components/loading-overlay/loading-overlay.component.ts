@@ -1,4 +1,4 @@
-import { Component, inject, computed } from '@angular/core';
+import { Component, inject, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AuthService } from '../../services/auth.service';
 import { ConnectionStatusService } from '../../services/connection-status.service';
@@ -15,6 +15,7 @@ import { ConnectionStatusService } from '../../services/connection-status.servic
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     @use 'variables' as *;
 

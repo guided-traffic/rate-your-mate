@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { VoteService } from '../../services/vote.service';
 import { WebSocketService } from '../../services/websocket.service';
@@ -106,6 +106,7 @@ import { Subscription } from 'rxjs';
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     @use 'variables' as *;
 

@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { VersionService } from '../../services/version.service';
 import { WebSocketService } from '../../services/websocket.service';
 import { LatencyService } from '../../services/latency.service';
@@ -7,6 +7,7 @@ import { LatencyService } from '../../services/latency.service';
   selector: 'app-footer',
   standalone: true,
   templateUrl: './footer.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './footer.scss'
 })
 export class FooterComponent {

@@ -1,5 +1,5 @@
 # Build stage
-FROM node:24-alpine AS builder
+FROM node:26.14.0-alpine AS builder
 
 # Accept build arguments
 ARG BUILD_NUMBER=dev
@@ -18,7 +18,10 @@ RUN sed -i "s/__VERSION__/${BUILD_NUMBER}/g" src/environments/environment.prod.t
 RUN npm run build -- --configuration=production
 
 # Production stage
-FROM nginx:1.29.5-alpine-slim
+FROM nginx:1.31.10-alpine-slim
+
+# Pull in security fixes published after the base image was built
+RUN apk upgrade --no-cache
 
 # Remove default entrypoint scripts that try to modify config files
 RUN rm -rf /docker-entrypoint.d/*

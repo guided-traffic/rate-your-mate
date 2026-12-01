@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, effect } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, effect, ChangeDetectionStrategy } from '@angular/core';
 import { RouterOutlet, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { HeaderComponent } from './components/header/header.component';
@@ -16,6 +16,7 @@ import { ChatService } from './services/chat.service';
   standalone: true,
   imports: [CommonModule, RouterOutlet, RouterLink, HeaderComponent, FooterComponent, NotificationsComponent, LoadingOverlayComponent],
   templateUrl: './app.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './app.scss'
 })
 export class App implements OnInit, OnDestroy {

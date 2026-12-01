@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, signal, computed, effect, HostListener, ElementRef, ViewChild } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, signal, computed, effect, HostListener, ElementRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
@@ -73,7 +73,7 @@ import { Subscription, interval } from 'rxjs';
             <div class="user-menu" #userMenu (click)="toggleMenu()">
               <img
                 [src]="auth.user()?.avatar_small || auth.user()?.avatar_url || '/assets/default-avatar.png'"
-                [alt]="auth.user()?.username"
+                [alt]="$safeNavigationMigration(auth.user()?.username)"
                 class="avatar"
               />
               <span class="username">{{ auth.user()?.username }}</span>
@@ -87,7 +87,7 @@ import { Subscription, interval } from 'rxjs';
                       {{ copied() ? '✓' : '📋' }}
                     </button>
                   </div>
-                  <a [href]="auth.user()?.profile_url" target="_blank" class="dropdown-item">
+                  <a [href]="$safeNavigationMigration(auth.user()?.profile_url)" target="_blank" class="dropdown-item">
                     <span>🔗</span> Steam Profile
                   </a>
                   @if (isAdmin()) {
@@ -165,6 +165,7 @@ import { Subscription, interval } from 'rxjs';
       </div>
     </header>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     @use 'variables' as *;
 

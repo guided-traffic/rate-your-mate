@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 # Build arguments for metadata
 ARG BUILD_NUMBER
@@ -32,7 +32,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     -o main .
 
 # Final stage - using distroless for minimal attack surface
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 
 # Build arguments for metadata
 ARG BUILD_NUMBER
@@ -43,7 +43,7 @@ ARG BUILD_TIME
 LABEL org.opencontainers.image.title="LAN Party Manager Backend" \
       org.opencontainers.image.description="Backend for LAN Party Manager - Achievement voting system" \
       org.opencontainers.image.vendor="Guided Traffic" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.documentation="https://github.com/guided-traffic/rate-your-mate" \
       org.opencontainers.image.source="https://github.com/guided-traffic/rate-your-mate" \
       org.opencontainers.image.version="${BUILD_NUMBER:-dev}" \
