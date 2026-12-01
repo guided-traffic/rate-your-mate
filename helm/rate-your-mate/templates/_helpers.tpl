@@ -90,3 +90,20 @@ Frontend selector labels
 {{ include "rate-your-mate.selectorLabels" . }}
 app.kubernetes.io/component: frontend
 {{- end }}
+
+{{/*
+Render an env var holding a comma-separated list of Steam IDs.
+Steam IDs (17 digits) exceed float64 precision: an unquoted ID in a values file
+is parsed as a float and silently becomes a different ID. Strings and exact
+integers (--set) are accepted; anything else fails the render.
+Usage: include "rate-your-mate.steamIdEnv" (dict "name" "BANNED_STEAM_IDS" "value" .Values.backend.env.BANNED_STEAM_IDS)
+*/}}
+{{- define "rate-your-mate.steamIdEnv" -}}
+{{- if .value }}
+{{- if not (or (kindIs "string" .value) (kindIs "int64" .value) (kindIs "int" .value)) }}
+{{- fail (printf "backend.env.%s must be a quoted string of comma-separated Steam IDs, e.g. \"76561198000000000\" (use --set-string on the command line); got %s" .name (kindOf .value)) }}
+{{- end }}
+- name: {{ .name }}
+  value: {{ .value | toString | quote }}
+{{- end }}
+{{- end }}

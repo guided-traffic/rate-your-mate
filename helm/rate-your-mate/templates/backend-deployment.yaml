@@ -72,10 +72,8 @@ spec:
               value: "{{ .Values.backend.env.CREDIT_INTERVAL_MINUTES }}"
             - name: CREDIT_MAX
               value: "{{ .Values.backend.env.CREDIT_MAX }}"
-            {{- if .Values.backend.env.ADMIN_STEAM_IDS }}
-            - name: ADMIN_STEAM_IDS
-              value: "{{ .Values.backend.env.ADMIN_STEAM_IDS }}"
-            {{- end }}
+            {{- include "rate-your-mate.steamIdEnv" (dict "name" "ADMIN_STEAM_IDS" "value" .Values.backend.env.ADMIN_STEAM_IDS) | nindent 12 }}
+            {{- include "rate-your-mate.steamIdEnv" (dict "name" "BANNED_STEAM_IDS" "value" .Values.backend.env.BANNED_STEAM_IDS) | nindent 12 }}
             {{- if .Values.backend.env.PINNED_GAME_IDS }}
             - name: PINNED_GAME_IDS
               value: "{{ .Values.backend.env.PINNED_GAME_IDS }}"

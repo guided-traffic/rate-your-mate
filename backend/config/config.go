@@ -3,6 +3,7 @@ package config
 import (
 	"log"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,8 +19,8 @@ type Config struct {
 	BackendURL  string
 
 	// Database
-	DBType     string // "sqlite" or "mysql"
-	DBPath     string // SQLite database path
+	DBType string // "sqlite" or "mysql"
+	DBPath string // SQLite database path
 
 	// MySQL
 	MySQLHost            string
@@ -59,9 +60,14 @@ type Config struct {
 	AdminSteamIDs []string
 	AdminPassword string // Optional password for additional admin panel security
 
+	// BannedSteamIDs are banned by deployment configuration. Unlike bans stored in
+	// the database, they apply from the first start of a fresh installation and
+	// cannot be lifted from the admin panel.
+	BannedSteamIDs []string
+
 	// Games
-	PinnedGameIDs        []int  // App IDs of pinned/featured games
-	GameMetadataPath     string // Path to game_metadata.json (can be overridden via ConfigMap)
+	PinnedGameIDs    []int  // App IDs of pinned/featured games
+	GameMetadataPath string // Path to game_metadata.json (can be overridden via ConfigMap)
 
 	// Countdown
 	CountdownTarget time.Time // Target time for countdown (when it reaches zero, voting pause is lifted)
@@ -114,9 +120,10 @@ func Load() *Config {
 		MinVotesForRanking: getEnvAsInt("MIN_VOTES_FOR_RANKING", 10),
 
 		// Admin
-		AdminSteamIDs: getEnvAsStringSlice("ADMIN_STEAM_IDS", []string{}),
-		AdminPassword: getEnv("ADMIN_PASSWORD", ""),
-		PinnedGameIDs: getEnvAsIntSlice("PINNED_GAME_IDS", []int{}),
+		AdminSteamIDs:  getEnvAsStringSlice("ADMIN_STEAM_IDS", []string{}),
+		AdminPassword:  getEnv("ADMIN_PASSWORD", ""),
+		BannedSteamIDs: getEnvAsStringSlice("BANNED_STEAM_IDS", []string{}),
+		PinnedGameIDs:  getEnvAsIntSlice("PINNED_GAME_IDS", []int{}),
 
 		// Game Metadata (default path, can be overridden via ConfigMap mount in K8s)
 		GameMetadataPath: getEnv("GAME_METADATA_PATH", "defaults/game_metadata.json"),
@@ -138,6 +145,14 @@ func (c *Config) validate() {
 	}
 	if c.JWTSecret == "" {
 		log.Fatal("FATAL: JWT_SECRET must be set")
+	}
+	for _, id := range c.BannedSteamIDs {
+		if slices.Contains(c.AdminSteamIDs, id) {
+			log.Printf("WARNING: Steam ID %s is listed in both ADMIN_STEAM_IDS and BANNED_STEAM_IDS - the ban takes precedence", id)
+		}
+	}
+	if len(c.BannedSteamIDs) > 0 {
+		log.Printf("%d Steam ID(s) banned via BANNED_STEAM_IDS", len(c.BannedSteamIDs))
 	}
 }
 
@@ -226,12 +241,17 @@ func getEnvAsTime(key string, defaultValue time.Time) time.Time {
 	return defaultValue
 }
 
-// IsAdmin checks if the given Steam ID is in the admin list
+// IsAdmin checks if the given Steam ID is in the admin list.
+// A Steam ID that is also banned via configuration is never an admin.
 func (c *Config) IsAdmin(steamID string) bool {
-	for _, adminID := range c.AdminSteamIDs {
-		if adminID == steamID {
-			return true
-		}
+	if c.IsBannedByConfig(steamID) {
+		return false
 	}
-	return false
+	return slices.Contains(c.AdminSteamIDs, steamID)
+}
+
+// IsBannedByConfig checks if the given Steam ID is in the configured ban list
+// (BANNED_STEAM_IDS).
+func (c *Config) IsBannedByConfig(steamID string) bool {
+	return slices.Contains(c.BannedSteamIDs, steamID)
 }

@@ -70,10 +70,29 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 | `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe | `10` |
 | `backend.env.CREDIT_MAX` | Maximale Credits pro Spieler | `10` |
 | `backend.env.JWT_EXPIRATION_DAYS` | JWT Gültigkeit in Tagen | `7` |
+| `backend.env.ADMIN_STEAM_IDS` | Komma-separierte Steam IDs mit Admin-Rechten (als String quoten) | `""` |
+| `backend.env.BANNED_STEAM_IDS` | Komma-separierte Steam IDs, die sich nie anmelden dürfen (als String quoten) | `""` |
 | `ingress.enabled` | Ingress aktivieren | `false` |
 | `ingress.hosts` | Ingress Hosts Konfiguration | `[]` |
 
 Alle verfügbaren Optionen findest du in der [values.yaml](helm/rate-your-mate/values.yaml).
+
+### 🚫 Spieler per Deployment sperren
+
+Steam IDs in `backend.env.BANNED_STEAM_IDS` können sich nicht anmelden – auch bei einer frischen Installation mit leerer Datenbank. Der Bann wird beim Login und bei jedem API-/WebSocket-Request geprüft; Tokens, die vor dem Bann ausgestellt wurden, werden nach dem Rollout abgelehnt. Er hat Vorrang vor `ADMIN_STEAM_IDS` und lässt sich nicht über das Admin-Panel aufheben (Admin-Bans aus dem Panel liegen weiterhin in der Datenbank).
+
+```yaml
+backend:
+  env:
+    BANNED_STEAM_IDS: "76561198000000000,76561198000000001"  # example
+```
+
+```bash
+helm upgrade --install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml \
+  --set-string backend.env.BANNED_STEAM_IDS=76561198000000000  # example
+```
+
+Steam IDs immer als String übergeben: Unquotiert in YAML wird die 17-stellige ID als Float gelesen und verliert Stellen – das Chart bricht das Rendern in dem Fall mit einer Fehlermeldung ab.
 
 ## 🗄️ Datenbank-Konfiguration
 

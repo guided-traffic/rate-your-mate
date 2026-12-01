@@ -33,7 +33,7 @@ func NewAuthHandler(cfg *config.Config, userRepo *repository.UserRepository, cre
 		cfg:                cfg,
 		steamAuth:          auth.NewSteamAuth(cfg.BackendURL),
 		steamAPI:           auth.NewSteamAPIClient(cfg.SteamAPIKey),
-		jwtService:         auth.NewJWTService(cfg.JWTSecret, cfg.JWTExpirationDays),
+		jwtService:         auth.NewJWTService(cfg.JWTSecret, cfg.JWTExpirationDays, cfg.IsBannedByConfig),
 		userRepo:           userRepo,
 		creditService:      creditService,
 		gameService:        gameService,
@@ -79,7 +79,16 @@ func (h *AuthHandler) SteamCallback(c *gin.Context) {
 
 	log.Printf("Steam login successful for Steam ID: %s", steamID)
 
-	// Check if user is banned
+	// Check if user is banned via deployment configuration (BANNED_STEAM_IDS).
+	// Checked before anything is written, so a configured ban also holds on a
+	// fresh installation where the user has never existed.
+	if h.cfg.IsBannedByConfig(steamID) {
+		log.Printf("Banned user (BANNED_STEAM_IDS) attempted to login: %s", steamID)
+		h.redirectWithError(c, "Dein Account wurde gesperrt")
+		return
+	}
+
+	// Check if user is banned by an admin (stored in the database)
 	banned, err := h.userRepo.IsBanned(steamID)
 	if err != nil {
 		log.Printf("Failed to check ban status for %s: %v", steamID, err)

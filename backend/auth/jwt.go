@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,22 +16,37 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// ErrBanned is returned when a token is requested for, or presented by, a
+// banned Steam ID.
+var ErrBanned = errors.New("steam ID is banned")
+
 // JWTService handles JWT token generation and validation
 type JWTService struct {
 	secret         []byte
 	expirationDays int
+	// isBanned reports whether a Steam ID must be refused. It is consulted on
+	// every token validation, so a ban also invalidates tokens issued before it.
+	isBanned func(steamID string) bool
 }
 
-// NewJWTService creates a new JWT service
-func NewJWTService(secret string, expirationDays int) *JWTService {
+// NewJWTService creates a new JWT service. isBanned may be nil.
+func NewJWTService(secret string, expirationDays int, isBanned func(steamID string) bool) *JWTService {
+	if isBanned == nil {
+		isBanned = func(string) bool { return false }
+	}
 	return &JWTService{
 		secret:         []byte(secret),
 		expirationDays: expirationDays,
+		isBanned:       isBanned,
 	}
 }
 
 // GenerateToken creates a new JWT token for a user
 func (j *JWTService) GenerateToken(steamID string, userID uint64, username string) (string, error) {
+	if j.isBanned(steamID) {
+		return "", ErrBanned
+	}
+
 	now := time.Now()
 	expiresAt := now.AddDate(0, 0, j.expirationDays)
 
@@ -72,6 +88,10 @@ func (j *JWTService) ValidateToken(tokenString string) (*Claims, error) {
 	claims, ok := token.Claims.(*Claims)
 	if !ok || !token.Valid {
 		return nil, fmt.Errorf("invalid token")
+	}
+
+	if j.isBanned(claims.SteamID) || j.isBanned(claims.Subject) {
+		return nil, ErrBanned
 	}
 
 	return claims, nil

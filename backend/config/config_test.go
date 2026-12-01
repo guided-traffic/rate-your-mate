@@ -1,0 +1,42 @@
+package config
+
+import "testing"
+
+func TestBannedSteamIDsFromEnv(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("BANNED_STEAM_IDS", " 76561198012177644 , 76561198000000002,")
+	t.Setenv("ADMIN_STEAM_IDS", "76561198000000002,76561198000000003")
+
+	cfg := Load()
+
+	if got := len(cfg.BannedSteamIDs); got != 2 {
+		t.Fatalf("len(BannedSteamIDs) = %d, want 2 (%v)", got, cfg.BannedSteamIDs)
+	}
+	if !cfg.IsBannedByConfig("76561198012177644") {
+		t.Error("76561198012177644 should be banned")
+	}
+	if cfg.IsBannedByConfig("76561198000000003") {
+		t.Error("76561198000000003 should not be banned")
+	}
+	// Ban takes precedence over admin.
+	if cfg.IsAdmin("76561198000000002") {
+		t.Error("an ID that is both admin and banned must not be admin")
+	}
+	if !cfg.IsAdmin("76561198000000003") {
+		t.Error("76561198000000003 should be admin")
+	}
+}
+
+func TestBannedSteamIDsDefaultEmpty(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("BANNED_STEAM_IDS", "")
+
+	cfg := Load()
+
+	if len(cfg.BannedSteamIDs) != 0 {
+		t.Fatalf("BannedSteamIDs = %v, want empty", cfg.BannedSteamIDs)
+	}
+	if cfg.IsBannedByConfig("76561198012177644") {
+		t.Error("nothing should be banned by default")
+	}
+}
