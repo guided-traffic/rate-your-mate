@@ -55,17 +55,24 @@ backend:
     JWT_EXPIRATION_DAYS: "7"
     CREDIT_INTERVAL_MINUTES: "10"
     CREDIT_MAX: "10"
-    # Comma-separated list of Steam IDs that have admin access.
-    # Must be a quoted string (17-digit IDs lose precision as YAML numbers).
+    # The three lists below take either a comma-separated string or a YAML
+    # list with one entry per item (room for a comment per entry):
+    #   PINNED_GAME_IDS:
+    #     - 730     # CS2
+    #     - 252490  # Rust
+    # Steam IDs must be quoted strings in both forms: 17-digit IDs lose
+    # precision as YAML numbers, and the chart refuses to render them.
+
+    # Steam IDs that have admin access.
     ADMIN_STEAM_IDS: ""
-    # Comma-separated list of Steam IDs that can never log in, also on a fresh
-    # installation with an empty database. Checked on login and on every
-    # request, so tokens issued before the ban stop working after the rollout.
-    # Takes precedence over ADMIN_STEAM_IDS and cannot be lifted from the admin
-    # panel. Must be a quoted string, e.g. "76561198000000000,76561198000000001"
+    # Steam IDs that can never log in, also on a fresh installation with an
+    # empty database. Checked on login and on every request, so tokens issued
+    # before the ban stop working after the rollout. Takes precedence over
+    # ADMIN_STEAM_IDS and cannot be lifted from the admin panel.
+    # e.g. "76561198000000000,76561198000000001" or ["76561198000000000"]
     # (on the command line: --set-string backend.env.BANNED_STEAM_IDS=...).
     BANNED_STEAM_IDS: ""
-    # Comma-separated list of Steam App IDs to pin at the top of the games list
+    # Steam App IDs to pin at the top of the games list, in this order.
     # Find App IDs at https://steamdb.info/ or in Steam Store URLs
     # Examples: 730 (CS2), 252490 (Rust), 4000 (Garry's Mod), 945360 (Among Us)
     PINNED_GAME_IDS: ""

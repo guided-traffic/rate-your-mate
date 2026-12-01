@@ -70,8 +70,9 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 | `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe | `10` |
 | `backend.env.CREDIT_MAX` | Maximale Credits pro Spieler | `10` |
 | `backend.env.JWT_EXPIRATION_DAYS` | JWT Gültigkeit in Tagen | `7` |
-| `backend.env.ADMIN_STEAM_IDS` | Komma-separierte Steam IDs mit Admin-Rechten (als String quoten) | `""` |
-| `backend.env.BANNED_STEAM_IDS` | Komma-separierte Steam IDs, die sich nie anmelden dürfen (als String quoten) | `""` |
+| `backend.env.ADMIN_STEAM_IDS` | Steam IDs mit Admin-Rechten: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |
+| `backend.env.BANNED_STEAM_IDS` | Steam IDs, die sich nie anmelden dürfen: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |
+| `backend.env.PINNED_GAME_IDS` | Steam App IDs, die oben in der Spieleliste stehen, in dieser Reihenfolge: komma-separierter String oder YAML-Liste | `""` |
 | `ingress.enabled` | Ingress aktivieren | `false` |
 | `ingress.hosts` | Ingress Hosts Konfiguration | `[]` |
 
@@ -85,6 +86,12 @@ Steam IDs in `backend.env.BANNED_STEAM_IDS` können sich nicht anmelden – auch
 backend:
   env:
     BANNED_STEAM_IDS: "76561198000000000,76561198000000001"  # example
+    # or as a list, one ID per line with room for a comment:
+    # BANNED_STEAM_IDS:
+    #   - "76561198000000000"  # example
+    PINNED_GAME_IDS:
+      - 730     # CS2, example
+      - 945360  # Among Us, example
 ```
 
 ```bash

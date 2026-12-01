@@ -92,19 +92,43 @@ app.kubernetes.io/component: frontend
 {{- end }}
 
 {{/*
-Render an env var holding a comma-separated list of Steam IDs.
-Steam IDs (17 digits) exceed float64 precision: an unquoted ID in a values file
-is parsed as a float and silently becomes a different ID. Strings and exact
-integers (--set) are accepted; anything else fails the render.
-Usage: include "rate-your-mate.steamIdEnv" (dict "name" "BANNED_STEAM_IDS" "value" .Values.backend.env.BANNED_STEAM_IDS)
+Render an env var holding a comma-separated list of IDs. The value is either a
+string ("a,b,c", as before) or a YAML list, one ID per item, so that a values
+file can carry a comment per entry. List items are joined with ",".
+
+kind "steamId": Steam IDs (17 digits) exceed float64 precision, and Helm reads
+every number of a values file as float64: an unquoted ID silently becomes a
+different ID. Strings and exact integers (--set) are accepted; anything else
+fails the render.
+kind "appId": Steam App IDs are small enough for float64; whole numbers are
+accepted as numbers or strings.
+Usage: include "rate-your-mate.idListEnv" (dict "name" "BANNED_STEAM_IDS" "kind" "steamId" "value" .Values.backend.env.BANNED_STEAM_IDS)
 */}}
-{{- define "rate-your-mate.steamIdEnv" -}}
-{{- if .value }}
-{{- if not (or (kindIs "string" .value) (kindIs "int64" .value) (kindIs "int" .value)) }}
-{{- fail (printf "backend.env.%s must be a quoted string of comma-separated Steam IDs, e.g. \"76561198000000000\" (use --set-string on the command line); got %s" .name (kindOf .value)) }}
+{{- define "rate-your-mate.idListEnv" -}}
+{{- $items := list }}
+{{- if kindIs "slice" .value }}
+{{- $items = .value }}
+{{- else if .value }}
+{{- $items = list .value }}
 {{- end }}
+{{- $ids := list }}
+{{- range $items }}
+{{- if kindIs "string" . }}
+{{- $ids = append $ids (trim .) }}
+{{- else if or (kindIs "int64" .) (kindIs "int" .) }}
+{{- $ids = append $ids (toString .) }}
+{{- else if and (eq $.kind "appId") (kindIs "float64" .) (eq . (float64 (int64 .))) }}
+{{- $ids = append $ids (int64 . | toString) }}
+{{- else if eq $.kind "steamId" }}
+{{- fail (printf "backend.env.%s: Steam IDs must be quoted strings, e.g. \"76561198000000000\" or a list of them (use --set-string on the command line); got %s %v" $.name (kindOf .) .) }}
+{{- else }}
+{{- fail (printf "backend.env.%s: entries must be whole numbers or strings; got %s %v" $.name (kindOf .) .) }}
+{{- end }}
+{{- end }}
+{{- $ids = without $ids "" }}
+{{- if $ids -}}
 - name: {{ .name }}
-  value: {{ .value | toString | quote }}
+  value: {{ join "," $ids | quote }}
 {{- end }}
 {{- end }}
 
