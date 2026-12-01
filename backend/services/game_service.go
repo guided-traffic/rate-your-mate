@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +39,8 @@ type GameService struct {
 	imageCacheService   *ImageCacheService
 	gameMetadataService *GameMetadataService
 	httpClient          *http.Client
+	storeAPIURL         string // Steam Store API base, overridable in tests
+	storeBrowseURL      string // IStoreBrowseService/GetItems endpoint, overridable in tests
 	cache               *gamesCache
 	rateLimiter         *rateLimiter
 	syncProgress        *syncProgress
@@ -78,10 +81,17 @@ func NewGameService(cfg *config.Config, userRepo *repository.UserRepository, gam
 		gameMetadataService: gameMetadataService,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
+			// Steam redirects retired endpoints to its HTML front page;
+			// following that would turn the failure into a JSON syntax error.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
-		cache:        &gamesCache{},
-		rateLimiter:  &rateLimiter{},
-		syncProgress: &syncProgress{},
+		storeAPIURL:    steamStoreBaseURL,
+		storeBrowseURL: steamAPIBaseURL + "/IStoreBrowseService/GetItems/v1/",
+		cache:          &gamesCache{},
+		rateLimiter:    &rateLimiter{},
+		syncProgress:   &syncProgress{},
 	}
 }
 
@@ -382,7 +392,7 @@ func (s *GameService) fetchUserGames(steamID string) ([]models.GameOwnership, er
 		return nil, fmt.Errorf("Steam API key not configured")
 	}
 
-	url := fmt.Sprintf(
+	reqURL := fmt.Sprintf(
 		"%s/IPlayerService/GetOwnedGames/v1/?key=%s&steamid=%s&include_appinfo=true&include_played_free_games=true",
 		steamAPIBaseURL,
 		s.cfg.SteamAPIKey,
@@ -391,7 +401,7 @@ func (s *GameService) fetchUserGames(steamID string) ([]models.GameOwnership, er
 
 	log.Printf("[STEAM API] GET /IPlayerService/GetOwnedGames/v1 - Fetching games for user: %s", steamID)
 	start := time.Now()
-	resp, err := s.httpClient.Get(url)
+	resp, err := s.httpClient.Get(reqURL)
 	duration := time.Since(start)
 	if err != nil {
 		log.Printf("[STEAM API] ERROR - GetOwnedGames failed for user %s after %v: %v", steamID, duration, err)
@@ -558,11 +568,11 @@ func (s *GameService) fetchGameCategories(games []*models.Game) {
 // fetchGameCategoriesFromStore fetches categories and price for a single game from Steam Store
 // Returns GameStoreData and error. Handles 429 rate limiting.
 func (s *GameService) fetchGameCategoriesFromStore(appID int) (*GameStoreData, error) {
-	url := fmt.Sprintf("%s/appdetails?appids=%d&cc=de", steamStoreBaseURL, appID)
+	reqURL := fmt.Sprintf("%s/appdetails?appids=%d&cc=de", s.storeAPIURL, appID)
 
 	log.Printf("[STEAM STORE API] GET /appdetails - Fetching details for game %d", appID)
 	start := time.Now()
-	resp, err := s.httpClient.Get(url)
+	resp, err := s.httpClient.Get(reqURL)
 	duration := time.Since(start)
 	if err != nil {
 		log.Printf("[STEAM STORE API] ERROR - appdetails failed for game %d after %v: %v", appID, duration, err)
@@ -619,8 +629,13 @@ func (s *GameService) fetchGameCategoriesFromStore(appID int) (*GameStoreData, e
 		data.PriceFormatted = appData.Data.PriceOverview.FinalFormatted
 	}
 
-	// Fetch review score from Steam Review API
-	data.ReviewScore = s.fetchGameReviewScore(appID)
+	// Fetch review score; on failure keep the score already cached
+	score, err := s.fetchGameReviewScore(appID)
+	if err != nil {
+		score = s.reviewScoreFallback(appID)
+		log.Printf("[STEAM WEB API] WARN - keeping cached review score %d for game %d: %v", score, appID, err)
+	}
+	data.ReviewScore = score
 
 	return data, nil
 }
@@ -638,61 +653,111 @@ type GameStoreData struct {
 	ReviewScore     int // Percentage of positive reviews (0-100), -1 if not enough reviews
 }
 
-// steamReviewResponse represents the Steam Review API response
-type steamReviewResponse struct {
-	Success      int `json:"success"`
-	QuerySummary struct {
-		NumReviews      int    `json:"num_reviews"`
-		ReviewScore     int    `json:"review_score"`
-		ReviewScoreDesc string `json:"review_score_desc"`
-		TotalPositive   int    `json:"total_positive"`
-		TotalNegative   int    `json:"total_negative"`
-		TotalReviews    int    `json:"total_reviews"`
-	} `json:"query_summary"`
+// minReviewsForScore is the number of reviews below which no percentage is
+// shown; a handful of reviews says little about a game.
+const minReviewsForScore = 10
+
+// steamStoreBrowseResponse is the part of the IStoreBrowseService/GetItems
+// answer that carries the review summary.
+type steamStoreBrowseResponse struct {
+	Response struct {
+		StoreItems []struct {
+			AppID   int `json:"appid"`
+			Success int `json:"success"`
+			Reviews *struct {
+				SummaryFiltered *struct {
+					ReviewCount     int `json:"review_count"`
+					PercentPositive int `json:"percent_positive"`
+				} `json:"summary_filtered"`
+			} `json:"reviews"`
+		} `json:"store_items"`
+	} `json:"response"`
 }
 
-// fetchGameReviewScore fetches the review score percentage from Steam Review API
-// Returns the percentage of positive reviews (0-100), or -1 if not enough reviews
-func (s *GameService) fetchGameReviewScore(appID int) int {
-	url := fmt.Sprintf("https://store.steampowered.com/appreviews/%d?json=1&purchase_type=all&language=all", appID)
+// fetchGameReviewScore fetches the review score from the Steam Web API
+// (IStoreBrowseService/GetItems). The store's /appreviews endpoint used before
+// redirects every request to the store front page since late 2026.
+//
+// It returns the percentage of positive reviews (0-100), or -1 if the game has
+// too few reviews. An error means the score is unknown, not that it is -1.
+func (s *GameService) fetchGameReviewScore(appID int) (int, error) {
+	inputJSON := fmt.Sprintf(`{"ids":[{"appid":%d}],"context":{"language":"english","country_code":"DE"},"data_request":{"include_reviews":true}}`, appID)
+	reqURL := s.storeBrowseURL + "?input_json=" + url.QueryEscape(inputJSON)
 
-	log.Printf("[STEAM STORE API] GET /appreviews - Fetching reviews for game %d", appID)
+	log.Printf("[STEAM WEB API] GET /IStoreBrowseService/GetItems - Fetching reviews for game %d", appID)
 	start := time.Now()
-	resp, err := s.httpClient.Get(url)
+	resp, err := s.httpClient.Get(reqURL)
 	duration := time.Since(start)
 	if err != nil {
-		log.Printf("[STEAM STORE API] ERROR - appreviews failed for game %d after %v: %v", appID, duration, err)
-		return -1
+		log.Printf("[STEAM WEB API] ERROR - GetItems failed for game %d after %v: %v", appID, duration, err)
+		return 0, fmt.Errorf("failed to call GetItems: %w", err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		log.Printf("[STEAM WEB API] WARN - Rate limited (429) on GetItems for game %d after %v", appID, duration)
+		s.setRateLimited()
+		return 0, fmt.Errorf("rate limited (429)")
+	}
+
+	var browseResp steamStoreBrowseResponse
+	if err := decodeSteamJSON(resp, &browseResp); err != nil {
+		log.Printf("[STEAM WEB API] ERROR - GetItems for game %d after %v: %v", appID, duration, err)
+		return 0, err
+	}
+
+	for _, item := range browseResp.Response.StoreItems {
+		if item.AppID != appID {
+			continue
+		}
+		if item.Success != 1 {
+			log.Printf("[STEAM WEB API] WARN - GetItems returned success=%d for game %d after %v", item.Success, appID, duration)
+			return 0, fmt.Errorf("GetItems returned success=%d", item.Success)
+		}
+		if item.Reviews == nil || item.Reviews.SummaryFiltered == nil || item.Reviews.SummaryFiltered.ReviewCount < minReviewsForScore {
+			log.Printf("[STEAM WEB API] OK - game %d has fewer than %d reviews in %v", appID, minReviewsForScore, duration)
+			return -1, nil
+		}
+		summary := item.Reviews.SummaryFiltered
+		log.Printf("[STEAM WEB API] OK - game %d: %d%% positive (%d reviews) in %v", appID, summary.PercentPositive, summary.ReviewCount, duration)
+		return summary.PercentPositive, nil
+	}
+
+	log.Printf("[STEAM WEB API] WARN - GetItems returned no item for game %d after %v", appID, duration)
+	return 0, fmt.Errorf("GetItems returned no item for app %d", appID)
+}
+
+// reviewScoreFallback returns the review score already cached for a game, so
+// that a failed review fetch does not overwrite a known score with -1.
+func (s *GameService) reviewScoreFallback(appID int) int {
+	if s.gameCacheRepo == nil {
+		return -1
+	}
+	cached, err := s.gameCacheRepo.GetByAppID(appID)
+	if err != nil || cached == nil {
+		return -1
+	}
+	return cached.ReviewScore
+}
+
+// decodeSteamJSON decodes a Steam API answer, rejecting anything that is not a
+// 200 JSON response. Redirects are not followed (see NewGameService), so a
+// Steam redirect to an HTML page surfaces here as a 3xx status instead of a
+// JSON syntax error.
+func decodeSteamJSON(resp *http.Response, v any) error {
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("[STEAM STORE API] ERROR - appreviews returned status %d for game %d after %v", resp.StatusCode, appID, duration)
-		return -1
+		if loc := resp.Header.Get("Location"); loc != "" {
+			return fmt.Errorf("unexpected status %d (redirect to %s)", resp.StatusCode, loc)
+		}
+		return fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
-
-	var reviewResp steamReviewResponse
-	if err := json.NewDecoder(resp.Body).Decode(&reviewResp); err != nil {
-		log.Printf("[STEAM STORE API] ERROR - Failed to parse appreviews response for game %d: %v", appID, err)
-		return -1
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "json") {
+		return fmt.Errorf("unexpected content type %q", ct)
 	}
-
-	if reviewResp.Success != 1 {
-		log.Printf("[STEAM STORE API] WARN - appreviews returned unsuccessful for game %d after %v", appID, duration)
-		return -1
+	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
 	}
-
-	totalReviews := reviewResp.QuerySummary.TotalPositive + reviewResp.QuerySummary.TotalNegative
-	if totalReviews < 10 {
-		// Not enough reviews for a meaningful percentage
-		log.Printf("[STEAM STORE API] OK - appreviews for game %d has only %d reviews (not enough) in %v", appID, totalReviews, duration)
-		return -1
-	}
-
-	// Calculate percentage of positive reviews
-	percentage := (reviewResp.QuerySummary.TotalPositive * 100) / totalReviews
-	log.Printf("[STEAM STORE API] OK - appreviews for game %d: %d%% positive (%d reviews) in %v", appID, percentage, totalReviews, duration)
-	return percentage
+	return nil
 }
 
 // fetchGameDetails fetches full details for a single game (used for pinned games not in library)
