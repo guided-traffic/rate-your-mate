@@ -11,6 +11,9 @@
   "schedule": ["at any time"],
   "prHourlyLimit": 5,
   "prConcurrentLimit": 10,
+  "constraints": {
+    "npm": "^11"
+  },
   "packageRules": [
     {
       "description": "Frontend - Angular Packages gruppieren",
