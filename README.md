@@ -11,6 +11,7 @@ Eine Webanwendung für LAN-Partys, bei der sich Spieler gegenseitig mit Achievem
 - 🥇 **Leaderboard** - Top 3 pro Achievement
 - 💬 **Chat** - Integrierter Chat für die Community
 - 🎲 **Games** - Übersicht der aktuellen Spiele
+- ✨ **Spiele hervorheben** - Admins geben Spielen einen funkensprühenden Rahmen, live bei allen Spielern
 
 ## 📸 Screenshots
 
@@ -18,6 +19,8 @@ Eine Webanwendung für LAN-Partys, bei der sich Spieler gegenseitig mit Achievem
 Übersicht der aktuellen Spiele auf der LAN-Party.
 
 ![Games](docs/screenshots/games.png)
+
+Admins sehen auf jeder Spielkarte einen ✨-Knopf. Er schaltet einen funkensprühenden Rahmen ein und aus, für beliebig viele Spiele gleichzeitig. Die Änderung erscheint per WebSocket sofort bei allen verbundenen Spielern. Die Hervorhebung bleibt bis zum Ausschalten bestehen, auch über einen Neustart des Backends. Ist `secrets.adminPassword` gesetzt, fragt die Seite beim ersten Klick danach.
 
 ### Rate Player
 Bewerte deine Mitspieler mit positiven oder negativen Achievements.

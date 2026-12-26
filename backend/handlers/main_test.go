@@ -178,7 +178,7 @@ func buildRouter(env *testEnv) *gin.Engine {
 	wsHandler := NewWebSocketHandler(env.hub, env.authH.GetJWTService(), env.users)
 	settingsHandler := NewSettingsHandler(cfg, env.hub, env.users, env.votes)
 	chatHandler := NewChatHandler(env.chats, env.users, env.hub)
-	gameHandler := NewGameHandler(env.games, env.images, env.cache, env.users, cfg, env.hub)
+	gameHandler := NewGameHandler(env.games, env.images, env.cache, repository.NewHighlightedGameRepository(), env.users, cfg, env.hub)
 
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -226,6 +226,7 @@ func buildRouter(env *testEnv) *gin.Engine {
 	admin.POST("/credits/give", settingsHandler.GiveEveryoneCredit)
 	admin.POST("/votes/delete-all", settingsHandler.DeleteAllVotes)
 	admin.POST("/games/invalidate-cache", gameHandler.InvalidateDBCache)
+	admin.PUT("/games/:app_id/highlight", gameHandler.SetHighlight)
 	admin.PUT("/votes/:id/invalidate", voteHandler.ToggleInvalidation)
 	admin.GET("/users", settingsHandler.GetAllUsersForAdmin)
 	admin.GET("/users/banned", settingsHandler.GetAllBannedUsers)

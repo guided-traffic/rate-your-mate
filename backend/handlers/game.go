@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"log"
 	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -25,17 +27,23 @@ type GameHandler struct {
 	gameService       *services.GameService
 	imageCacheService *services.ImageCacheService
 	gameCacheRepo     *repository.GameCacheRepository
+	highlightRepo     *repository.HighlightedGameRepository
 	userRepo          *repository.UserRepository
 	cfg               *config.Config
 	wsHub             *websocket.Hub
+
+	// highlightMu keeps the order of highlight broadcasts equal to the order
+	// of the writes, so the last message clients get is the stored state.
+	highlightMu sync.Mutex
 }
 
 // NewGameHandler creates a new game handler
-func NewGameHandler(gameService *services.GameService, imageCacheService *services.ImageCacheService, gameCacheRepo *repository.GameCacheRepository, userRepo *repository.UserRepository, cfg *config.Config, wsHub *websocket.Hub) *GameHandler {
+func NewGameHandler(gameService *services.GameService, imageCacheService *services.ImageCacheService, gameCacheRepo *repository.GameCacheRepository, highlightRepo *repository.HighlightedGameRepository, userRepo *repository.UserRepository, cfg *config.Config, wsHub *websocket.Hub) *GameHandler {
 	return &GameHandler{
 		gameService:       gameService,
 		imageCacheService: imageCacheService,
 		gameCacheRepo:     gameCacheRepo,
+		highlightRepo:     highlightRepo,
 		userRepo:          userRepo,
 		cfg:               cfg,
 		wsHub:             wsHub,
@@ -57,10 +65,18 @@ func (h *GameHandler) GetMultiplayerGames(c *gin.Context) {
 	// Check current sync status
 	isSyncing, phase, currentGame, processed, total := h.gameService.GetSyncStatus()
 
+	// Highlights are decoration: without them the list is still served, and
+	// null tells the client to keep what it has.
+	highlighted, err := h.highlightRepo.GetAll()
+	if err != nil {
+		log.Printf("Failed to load highlighted games: %v", err)
+	}
+
 	// Return response with sync status
 	c.JSON(http.StatusOK, gin.H{
-		"pinned_games": games.PinnedGames,
-		"all_games":    games.AllGames,
+		"pinned_games":        games.PinnedGames,
+		"all_games":           games.AllGames,
+		"highlighted_app_ids": highlighted,
 		"sync_status": gin.H{
 			"needs_sync":   needsSync && !isSyncing,
 			"is_syncing":   isSyncing,
@@ -173,6 +189,66 @@ func (h *GameHandler) InvalidateDBCache(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Game cache invalidated. Games will be re-fetched from Steam on next request.",
 	})
+}
+
+// SetHighlightRequest represents the request body for PUT /admin/games/:app_id/highlight
+type SetHighlightRequest struct {
+	Highlighted *bool `json:"highlighted" binding:"required"`
+}
+
+// SetHighlight highlights a game for all players or removes its highlight.
+// Access is checked by the admin middleware.
+// PUT /api/v1/admin/games/:app_id/highlight
+func (h *GameHandler) SetHighlight(c *gin.Context) {
+	appID, err := strconv.Atoi(c.Param("app_id"))
+	if err != nil || appID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid app ID"})
+		return
+	}
+	var req SetHighlightRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "highlighted must be true or false"})
+		return
+	}
+
+	// Only known games can be highlighted; removing always works, also for a
+	// game that has left the cache.
+	if *req.Highlighted {
+		game, err := h.gameCacheRepo.GetByAppID(appID)
+		if err != nil {
+			log.Printf("Failed to look up game %d: %v", appID, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update highlight"})
+			return
+		}
+		if game == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Game not found"})
+			return
+		}
+	}
+
+	appIDs, err := h.storeHighlight(appID, *req.Highlighted)
+	if err != nil {
+		log.Printf("Failed to update highlight: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update highlight"})
+		return
+	}
+	c.JSON(http.StatusOK, websocket.GamesHighlightPayload{AppIDs: appIDs})
+}
+
+// storeHighlight saves the change and broadcasts the resulting full list.
+func (h *GameHandler) storeHighlight(appID int, highlighted bool) ([]int, error) {
+	h.highlightMu.Lock()
+	defer h.highlightMu.Unlock()
+
+	if err := h.highlightRepo.Set(appID, highlighted); err != nil {
+		return nil, err
+	}
+	appIDs, err := h.highlightRepo.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	h.wsHub.BroadcastGamesHighlight(appIDs)
+	return appIDs, nil
 }
 
 // ServeGameImage serves a cached game image

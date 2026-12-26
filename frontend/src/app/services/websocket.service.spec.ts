@@ -186,6 +186,7 @@ describe('WebSocketService', () => {
       ['new_king', 'newKing$'],
       ['games_sync_progress', 'gamesSyncProgress$'],
       ['games_sync_complete', 'gamesSyncComplete$'],
+      ['games_highlight', 'gamesHighlight$'],
       ['vote_invalidation', 'voteInvalidation$'],
     ] as const)('routes "%s" to %s only', (type, subject) => {
       const subjects = [

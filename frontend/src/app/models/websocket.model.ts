@@ -1,4 +1,4 @@
-export type WebSocketMessageType = 'vote_received' | 'new_vote' | 'user_joined' | 'settings_update' | 'credits_reset' | 'credits_given' | 'chat_message' | 'new_king' | 'games_sync_progress' | 'games_sync_complete' | 'vote_invalidation' | 'error';
+export type WebSocketMessageType = 'vote_received' | 'new_vote' | 'user_joined' | 'settings_update' | 'credits_reset' | 'credits_given' | 'chat_message' | 'new_king' | 'games_sync_progress' | 'games_sync_complete' | 'games_highlight' | 'vote_invalidation' | 'error';
 
 export interface WebSocketMessage<T = unknown> {
   type: WebSocketMessageType;
@@ -68,6 +68,11 @@ export interface GamesSyncProgressPayload {
 export interface GamesSyncCompletePayload {
   message: string;
   total_games: number;
+}
+
+/** All currently highlighted games, not only the changed one. */
+export interface GamesHighlightPayload {
+  highlighted_app_ids: number[];
 }
 
 export interface VoteInvalidationPayload {

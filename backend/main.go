@@ -86,6 +86,7 @@ func main() {
 	chatRepo := repository.NewChatRepository()
 	gameCacheRepo := repository.NewGameCacheRepository()
 	gameOwnerRepo := repository.NewGameOwnerRepository()
+	highlightedGameRepo := repository.NewHighlightedGameRepository()
 
 	// Initialize services
 	creditService := services.NewCreditService(cfg, userRepo)
@@ -110,7 +111,7 @@ func main() {
 	wsHandler := handlers.NewWebSocketHandler(wsHub, authHandler.GetJWTService(), userRepo)
 	settingsHandler := handlers.NewSettingsHandler(cfg, wsHub, userRepo, voteRepo)
 	chatHandler := handlers.NewChatHandler(chatRepo, userRepo, wsHub)
-	gameHandler := handlers.NewGameHandler(gameService, imageCacheService, gameCacheRepo, userRepo, cfg, wsHub)
+	gameHandler := handlers.NewGameHandler(gameService, imageCacheService, gameCacheRepo, highlightedGameRepo, userRepo, cfg, wsHub)
 
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -226,6 +227,7 @@ func main() {
 				admin.POST("/credits/give", settingsHandler.GiveEveryoneCredit)
 				admin.POST("/votes/delete-all", settingsHandler.DeleteAllVotes)
 				admin.POST("/games/invalidate-cache", gameHandler.InvalidateDBCache)
+				admin.PUT("/games/:app_id/highlight", gameHandler.SetHighlight)
 				// Vote management
 				admin.PUT("/votes/:id/invalidate", voteHandler.ToggleInvalidation)
 				// User management

@@ -37,6 +37,9 @@ every schema change needs a migration for **all three** dialects. SQL in the
 repositories is written with `?` placeholders; [conn.go](backend/database/conn.go)
 rebinds them to `$n` for PostgreSQL. Upserts branch on `database.IsMySQL()`.
 
+Highlighted games (`highlighted_games`) are a table, not runtime state like the
+admin settings: every change of the pinned list restarts the backend.
+
 ## Steam
 
 - Owned games: `IPlayerService/GetOwnedGames` (needs `STEAM_API_KEY`).

@@ -1,9 +1,14 @@
 import { Component, OnInit, OnDestroy, signal, inject, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
 import { GameService } from '../../services/game.service';
 import { UserService } from '../../services/user.service';
 import { AuthService } from '../../services/auth.service';
 import { WebSocketService } from '../../services/websocket.service';
+import { NotificationService } from '../../services/notification.service';
+import { AdminPasswordService } from '../admin/admin-password.service';
+import { SparkBorderComponent } from '../../components/spark-border/spark-border.component';
 import { Game, SyncStatus } from '../../models/game.model';
 import { User } from '../../models/user.model';
 import { Subscription } from 'rxjs';
@@ -11,7 +16,7 @@ import { Subscription } from 'rxjs';
 @Component({
   selector: 'app-games',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule, SparkBorderComponent],
   template: `
     <div class="games-page fade-in">
       <div class="page-header">
@@ -93,63 +98,69 @@ import { Subscription } from 'rxjs';
             </h2>
             <div class="games-grid">
               @for (game of pinnedGames(); track game.app_id) {
-                <div class="game-card pinned" (click)="openSteamStore(game.app_id)">
-                  <div class="game-image">
-                    <img [src]="game.header_image_url" [alt]="game.name" loading="lazy" />
-                  </div>
-                  <div class="game-info">
-                    <div class="game-title-row">
-                      <div class="title-with-players">
-                        <h3>{{ game.name }}</h3>
-                        @if (game.max_players && game.max_players > 0) {
-                          <span class="max-players">max. {{ game.max_players }} Spieler</span>
-                        }
+                <div class="game-slot">
+                  <div class="game-card pinned" [class.highlighted]="isHighlighted(game.app_id)" (click)="openSteamStore(game.app_id)">
+                    <div class="game-image">
+                      <img [src]="game.header_image_url" [alt]="game.name" loading="lazy" />
+                      <ng-container *ngTemplateOutlet="highlightToggle; context: { $implicit: game }" />
+                    </div>
+                    <div class="game-info">
+                      <div class="game-title-row">
+                        <div class="title-with-players">
+                          <h3>{{ game.name }}</h3>
+                          @if (game.max_players && game.max_players > 0) {
+                            <span class="max-players">max. {{ game.max_players }} Spieler</span>
+                          }
+                        </div>
+                        <div class="price-review-column">
+                          @if (game.price_formatted) {
+                            <div class="price-badge" [class.free]="game.is_free" [class.discount]="game.discount_percent > 0">
+                              @if (game.discount_percent > 0) {
+                                <span class="discount-tag">-{{ game.discount_percent }}%</span>
+                              }
+                              @if (getPriceTier(game.price_cents, game.is_free)) {
+                                <span class="price-tier">{{ getPriceTier(game.price_cents, game.is_free) }}</span>
+                              }
+                              <span class="price">{{ game.price_formatted }}</span>
+                            </div>
+                          }
+                          @if (game.review_score >= 0) {
+                            <div class="review-score" [class.positive]="game.review_score >= 85" [class.mixed]="game.review_score >= 70 && game.review_score < 85" [class.negative]="game.review_score < 70">
+                              <span class="thumb">👍</span>
+                              <span class="score">{{ game.review_score }}%</span>
+                            </div>
+                          }
+                        </div>
                       </div>
-                      <div class="price-review-column">
-                        @if (game.price_formatted) {
-                          <div class="price-badge" [class.free]="game.is_free" [class.discount]="game.discount_percent > 0">
-                            @if (game.discount_percent > 0) {
-                              <span class="discount-tag">-{{ game.discount_percent }}%</span>
-                            }
-                            @if (getPriceTier(game.price_cents, game.is_free)) {
-                              <span class="price-tier">{{ getPriceTier(game.price_cents, game.is_free) }}</span>
-                            }
-                            <span class="price">{{ game.price_formatted }}</span>
+                      <div class="game-meta">
+                        @if (game.owner_count > 0) {
+                          <div class="owners has-tooltip">
+                            <span class="owner-icon">👥</span>
+                            <span>{{ game.owner_count }} {{ game.owner_count === 1 ? 'Besitzer' : 'Besitzer' }}</span>
+                            <div class="owner-tooltip">
+                              <div class="tooltip-title">Besitzer:</div>
+                              @for (ownerName of getOwnerNameList(game.owners); track ownerName) {
+                                <div class="tooltip-owner">{{ ownerName }}</div>
+                              }
+                            </div>
+                          </div>
+                        } @else {
+                          <div class="owners no-owners">
+                            <span class="owner-icon">👤</span>
+                            <span>Kein Teilnehmer besitzt dieses Spiel</span>
                           </div>
                         }
-                        @if (game.review_score >= 0) {
-                          <div class="review-score" [class.positive]="game.review_score >= 85" [class.mixed]="game.review_score >= 70 && game.review_score < 85" [class.negative]="game.review_score < 70">
-                            <span class="thumb">👍</span>
-                            <span class="score">{{ game.review_score }}%</span>
-                          </div>
-                        }
+                        <div class="categories">
+                          @for (cat of getMultiplayerCategories(game.categories); track cat) {
+                            <span class="category-tag">{{ cat }}</span>
+                          }
+                        </div>
                       </div>
                     </div>
-                    <div class="game-meta">
-                      @if (game.owner_count > 0) {
-                        <div class="owners has-tooltip">
-                          <span class="owner-icon">👥</span>
-                          <span>{{ game.owner_count }} {{ game.owner_count === 1 ? 'Besitzer' : 'Besitzer' }}</span>
-                          <div class="owner-tooltip">
-                            <div class="tooltip-title">Besitzer:</div>
-                            @for (ownerName of getOwnerNameList(game.owners); track ownerName) {
-                              <div class="tooltip-owner">{{ ownerName }}</div>
-                            }
-                          </div>
-                        </div>
-                      } @else {
-                        <div class="owners no-owners">
-                          <span class="owner-icon">👤</span>
-                          <span>Kein Teilnehmer besitzt dieses Spiel</span>
-                        </div>
-                      }
-                      <div class="categories">
-                        @for (cat of getMultiplayerCategories(game.categories); track cat) {
-                          <span class="category-tag">{{ cat }}</span>
-                        }
-                      </div>
-                    </div>
                   </div>
+                  @if (isHighlighted(game.app_id)) {
+                    <app-spark-border />
+                  }
                 </div>
               }
             </div>
@@ -173,64 +184,105 @@ import { Subscription } from 'rxjs';
           } @else {
             <div class="games-grid">
               @for (game of allGames(); track game.app_id) {
-                <div class="game-card" (click)="openSteamStore(game.app_id)">
-                  <div class="game-image">
-                    <img [src]="game.header_image_url" [alt]="game.name" loading="lazy" />
-                    <div class="owner-badge" [class.highlight]="game.owner_count >= 3">
-                      {{ game.owner_count }}x
-                    </div>
-                  </div>
-                  <div class="game-info">
-                    <div class="game-title-row">
-                      <div class="title-with-players">
-                        <h3>{{ game.name }}</h3>
-                        @if (game.max_players && game.max_players > 0) {
-                          <span class="max-players">max. {{ game.max_players }} Spieler</span>
-                        }
-                      </div>
-                      <div class="price-review-column">
-                        @if (game.price_formatted) {
-                          <div class="price-badge" [class.free]="game.is_free" [class.discount]="game.discount_percent > 0">
-                            @if (game.discount_percent > 0) {
-                              <span class="discount-tag">-{{ game.discount_percent }}%</span>
-                            }
-                            @if (getPriceTier(game.price_cents, game.is_free)) {
-                              <span class="price-tier">{{ getPriceTier(game.price_cents, game.is_free) }}</span>
-                            }
-                            <span class="price">{{ game.price_formatted }}</span>
-                          </div>
-                        }
-                        @if (game.review_score >= 0) {
-                          <div class="review-score" [class.positive]="game.review_score >= 85" [class.mixed]="game.review_score >= 70 && game.review_score < 85" [class.negative]="game.review_score < 70">
-                            <span class="thumb">👍</span>
-                            <span class="score">{{ game.review_score }}%</span>
-                          </div>
-                        }
+                <div class="game-slot">
+                  <div class="game-card" [class.highlighted]="isHighlighted(game.app_id)" (click)="openSteamStore(game.app_id)">
+                    <div class="game-image">
+                      <img [src]="game.header_image_url" [alt]="game.name" loading="lazy" />
+                      <ng-container *ngTemplateOutlet="highlightToggle; context: { $implicit: game }" />
+                      <div class="owner-badge" [class.highlight]="game.owner_count >= 3">
+                        {{ game.owner_count }}x
                       </div>
                     </div>
-                    <div class="game-meta">
-                      <div class="owners has-tooltip">
-                        <span class="owner-icon">👥</span>
-                        <span>{{ game.owner_count }} {{ game.owner_count === 1 ? 'Besitzer' : 'Besitzer' }}</span>
-                        <div class="owner-tooltip">
-                          <div class="tooltip-title">Besitzer:</div>
-                          @for (ownerName of getOwnerNameList(game.owners); track ownerName) {
-                            <div class="tooltip-owner">{{ ownerName }}</div>
+                    <div class="game-info">
+                      <div class="game-title-row">
+                        <div class="title-with-players">
+                          <h3>{{ game.name }}</h3>
+                          @if (game.max_players && game.max_players > 0) {
+                            <span class="max-players">max. {{ game.max_players }} Spieler</span>
+                          }
+                        </div>
+                        <div class="price-review-column">
+                          @if (game.price_formatted) {
+                            <div class="price-badge" [class.free]="game.is_free" [class.discount]="game.discount_percent > 0">
+                              @if (game.discount_percent > 0) {
+                                <span class="discount-tag">-{{ game.discount_percent }}%</span>
+                              }
+                              @if (getPriceTier(game.price_cents, game.is_free)) {
+                                <span class="price-tier">{{ getPriceTier(game.price_cents, game.is_free) }}</span>
+                              }
+                              <span class="price">{{ game.price_formatted }}</span>
+                            </div>
+                          }
+                          @if (game.review_score >= 0) {
+                            <div class="review-score" [class.positive]="game.review_score >= 85" [class.mixed]="game.review_score >= 70 && game.review_score < 85" [class.negative]="game.review_score < 70">
+                              <span class="thumb">👍</span>
+                              <span class="score">{{ game.review_score }}%</span>
+                            </div>
                           }
                         </div>
                       </div>
-                      <div class="categories">
-                        @for (cat of getMultiplayerCategories(game.categories); track cat) {
-                          <span class="category-tag">{{ cat }}</span>
-                        }
+                      <div class="game-meta">
+                        <div class="owners has-tooltip">
+                          <span class="owner-icon">👥</span>
+                          <span>{{ game.owner_count }} {{ game.owner_count === 1 ? 'Besitzer' : 'Besitzer' }}</span>
+                          <div class="owner-tooltip">
+                            <div class="tooltip-title">Besitzer:</div>
+                            @for (ownerName of getOwnerNameList(game.owners); track ownerName) {
+                              <div class="tooltip-owner">{{ ownerName }}</div>
+                            }
+                          </div>
+                        </div>
+                        <div class="categories">
+                          @for (cat of getMultiplayerCategories(game.categories); track cat) {
+                            <span class="category-tag">{{ cat }}</span>
+                          }
+                        </div>
                       </div>
                     </div>
                   </div>
+                  @if (isHighlighted(game.app_id)) {
+                    <app-spark-border />
+                  }
                 </div>
               }
             </div>
           }
         </section>
+      }
+
+      <!-- Highlight button on each card, admins only -->
+      <ng-template #highlightToggle let-game>
+        @if (isAdmin()) {
+          <button
+            type="button"
+            class="highlight-toggle"
+            [class.active]="isHighlighted(game.app_id)"
+            [attr.aria-pressed]="isHighlighted(game.app_id)"
+            [attr.aria-label]="'Hervorheben: ' + game.name"
+            [title]="isHighlighted(game.app_id) ? 'Hervorhebung beenden' : 'Für alle hervorheben'"
+            [disabled]="highlightPending().has(game.app_id)"
+            (click)="toggleHighlight(game, $event)">✨</button>
+        }
+      </ng-template>
+
+      <!-- Admin password, asked for on the first highlight of a session -->
+      @if (passwordRequest(); as request) {
+        <div class="password-overlay" (click)="cancelPassword()" (keydown.escape)="cancelPassword()">
+          <form class="password-dialog" role="dialog" aria-modal="true" aria-labelledby="highlight-password-title"
+            (click)="$event.stopPropagation()" (ngSubmit)="submitPassword()">
+            <h3 id="highlight-password-title">🔐 Admin-Passwort</h3>
+            <p>Zum Hervorheben von Spielen wird das Admin-Passwort benötigt.</p>
+            <input type="password" name="password" aria-label="Admin-Passwort" autocomplete="current-password" autofocus
+              [(ngModel)]="passwordInput" />
+            @if (request.rejected) {
+              <span class="password-error" role="alert">Falsches Passwort</span>
+            }
+            <div class="password-actions">
+              <button type="button" (click)="cancelPassword()">Abbrechen</button>
+              <button type="submit" class="submit" [disabled]="!passwordInput">Bestätigen</button>
+            </div>
+          </form>
+        </div>
       }
     </div>
   `,
@@ -242,6 +294,7 @@ import { Subscription } from 'rxjs';
       max-width: 1200px;
       margin: 0 auto;
       padding: 24px;
+      overflow-x: clip; // sparks of a card at the edge must not add a scrollbar
     }
 
     .sync-banner {
@@ -539,6 +592,116 @@ import { Subscription } from 'rxjs';
       gap: 20px;
     }
 
+    // Holds the card and, outside of the card's overflow: hidden, its sparks.
+    .game-slot {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .highlight-toggle {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid $border-light;
+      background: rgba(0, 0, 0, 0.75);
+      font-size: 1.125rem;
+      line-height: 1;
+      cursor: pointer;
+      filter: grayscale(1);
+      transition: all 0.2s;
+
+      &:hover:not(:disabled),
+      &:focus-visible,
+      &.active {
+        filter: none;
+        border-color: #ff9a2e;
+      }
+
+      &.active {
+        background: rgba(120, 50, 0, 0.85);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+    }
+
+    .password-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.7);
+    }
+
+    .password-dialog {
+      width: 100%;
+      max-width: 360px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 24px;
+      background: $bg-secondary;
+      border: 1px solid $border-color;
+      border-radius: 12px;
+
+      h3, p {
+        margin: 0;
+      }
+
+      p {
+        color: $text-secondary;
+        font-size: 0.875rem;
+      }
+
+      input {
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid $border-light;
+        background: $bg-tertiary;
+        color: $text-primary;
+        font-size: 1rem;
+      }
+
+      .password-error {
+        color: $accent-error;
+        font-size: 0.875rem;
+      }
+
+      .password-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      button {
+        padding: 8px 16px;
+        border-radius: 8px;
+        border: 1px solid $border-color;
+        background: $bg-tertiary;
+        color: $text-primary;
+        cursor: pointer;
+
+        &.submit {
+          background: $accent-primary;
+          border-color: $accent-primary;
+        }
+
+        &:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+      }
+    }
+
     .game-card {
       background: $bg-secondary;
       border-radius: 12px;
@@ -555,6 +718,11 @@ import { Subscription } from 'rxjs';
       &.pinned {
         border-color: $accent-primary;
         box-shadow: 0 0 20px rgba($accent-primary, 0.2);
+      }
+
+      &.highlighted {
+        border-color: #ff9a2e;
+        box-shadow: 0 0 0 1px #ff9a2e, 0 0 26px rgba(255, 122, 0, 0.55);
       }
 
       .game-image {
@@ -893,6 +1061,8 @@ export class GamesComponent implements OnInit, OnDestroy {
   private userService = inject(UserService);
   private authService = inject(AuthService);
   private wsService = inject(WebSocketService);
+  private notifications = inject(NotificationService);
+  private adminPassword = inject(AdminPasswordService);
 
   private subscriptions: Subscription[] = [];
 
@@ -919,6 +1089,12 @@ export class GamesComponent implements OnInit, OnDestroy {
   refreshingMyGames = signal(false);
   refreshCooldownRemaining = signal(0);
   private cooldownInterval: ReturnType<typeof setInterval> | null = null;
+
+  // Highlighted games and, for admins, the change that waits for the password
+  private highlightedAppIds = signal<ReadonlySet<number>>(new Set());
+  highlightPending = signal<ReadonlySet<number>>(new Set());
+  passwordRequest = signal<{ appId: number; highlighted: boolean; rejected: boolean } | null>(null);
+  passwordInput = '';
 
   isAdmin = computed(() => this.authService.user()?.is_admin ?? false);
 
@@ -948,6 +1124,11 @@ export class GamesComponent implements OnInit, OnDestroy {
         this.syncProcessed.set(progress.processed_count);
         this.syncTotal.set(progress.total_count);
       })
+    );
+
+    // An admin highlighted a game or removed a highlight
+    this.subscriptions.push(
+      this.wsService.gamesHighlight$.subscribe(payload => this.applyHighlights(payload.highlighted_app_ids))
     );
 
     // Listen for sync complete
@@ -1000,6 +1181,7 @@ export class GamesComponent implements OnInit, OnDestroy {
       next: (response) => {
         this.pinnedGames.set(response.pinned_games || []);
         this.allGames.set(response.all_games || []);
+        this.applyHighlights(response.highlighted_app_ids);
         this.loading.set(false);
 
         // Check sync status and trigger background sync if needed
@@ -1030,6 +1212,7 @@ export class GamesComponent implements OnInit, OnDestroy {
       next: (response) => {
         this.pinnedGames.set(response.pinned_games || []);
         this.allGames.set(response.all_games || []);
+        this.applyHighlights(response.highlighted_app_ids);
       },
       error: (err) => console.error('Failed to reload games after sync', err)
     });
@@ -1090,6 +1273,56 @@ export class GamesComponent implements OnInit, OnDestroy {
     if (priceEuros < 10) return '€';
     if (priceEuros < 20) return '€€';
     return '€€€';
+  }
+
+  isHighlighted(appId: number): boolean {
+    return this.highlightedAppIds().has(appId);
+  }
+
+  private applyHighlights(appIds: number[] | null | undefined) {
+    if (appIds) {
+      this.highlightedAppIds.set(new Set(appIds));
+    }
+  }
+
+  toggleHighlight(game: Game, event: Event) {
+    event.stopPropagation(); // the card itself opens the Steam store
+    this.setHighlight(game.app_id, !this.isHighlighted(game.app_id));
+  }
+
+  submitPassword() {
+    const request = this.passwordRequest();
+    if (!request || !this.passwordInput) return;
+    this.adminPassword.set(this.passwordInput);
+    this.cancelPassword();
+    this.setHighlight(request.appId, request.highlighted, true);
+  }
+
+  cancelPassword() {
+    this.passwordInput = '';
+    this.passwordRequest.set(null);
+  }
+
+  private setHighlight(appId: number, highlighted: boolean, passwordEntered = false) {
+    this.highlightPending.update(ids => new Set(ids).add(appId));
+    const done = () => this.highlightPending.update(ids => new Set([...ids].filter(id => id !== appId)));
+
+    this.gameService.setHighlight(appId, highlighted).subscribe({
+      next: payload => {
+        done();
+        this.applyHighlights(payload.highlighted_app_ids);
+      },
+      error: (err: HttpErrorResponse) => {
+        done();
+        if (err.status === 403 && err.error?.password_required) {
+          this.adminPassword.clear();
+          this.passwordRequest.set({ appId, highlighted, rejected: passwordEntered });
+          return;
+        }
+        console.error('Failed to update highlight', err);
+        this.notifications.error('❌ Fehler', 'Hervorhebung konnte nicht geändert werden');
+      }
+    });
   }
 
   openSteamStore(appId: number) {

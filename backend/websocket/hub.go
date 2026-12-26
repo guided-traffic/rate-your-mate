@@ -34,6 +34,8 @@ const (
 	MessageTypeGamesSyncProgress MessageType = "games_sync_progress"
 	// MessageTypeGamesSyncComplete is sent when game sync is finished
 	MessageTypeGamesSyncComplete MessageType = "games_sync_complete"
+	// MessageTypeGamesHighlight is sent when an admin highlights a game or removes a highlight
+	MessageTypeGamesHighlight MessageType = "games_highlight"
 	// MessageTypeUserKicked is sent when a user is kicked
 	MessageTypeUserKicked MessageType = "user_kicked"
 	// MessageTypeUserBanned is sent when a user is banned
@@ -436,6 +438,29 @@ func (h *Hub) BroadcastGamesSyncComplete(totalGames int) {
 
 	h.broadcast <- data
 	log.Printf("WebSocket: Broadcasted games sync complete with %d games", totalGames)
+}
+
+// GamesHighlightPayload contains all currently highlighted games, not only the
+// changed one, so a client that missed a message catches up with the next.
+type GamesHighlightPayload struct {
+	AppIDs []int `json:"highlighted_app_ids"`
+}
+
+// BroadcastGamesHighlight sends the list of highlighted games to all clients
+func (h *Hub) BroadcastGamesHighlight(appIDs []int) {
+	msg := Message{
+		Type:    MessageTypeGamesHighlight,
+		Payload: GamesHighlightPayload{AppIDs: appIDs},
+	}
+
+	data, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("WebSocket: Failed to marshal games highlight message: %v", err)
+		return
+	}
+
+	h.broadcast <- data
+	log.Printf("WebSocket: Broadcasted %d highlighted games to all clients", len(appIDs))
 }
 
 // UserActionPayload contains info about a user kick/ban

@@ -4,8 +4,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { GamesComponent } from './games.component';
 import { WebSocketService } from '../../services/websocket.service';
-import { API, makeGame, makeUser } from '../../../testing/fixtures';
+import { AuthService } from '../../services/auth.service';
+import { NotificationService } from '../../services/notification.service';
+import { API, makeCurrentUser, makeGame, makeUser } from '../../../testing/fixtures';
 import { Game, GamesResponse } from '../../models/game.model';
+import { ADMIN_PASSWORD_HEADER } from '../admin/admin-password.service';
 
 describe('GamesComponent', () => {
   let fixture: ComponentFixture<GamesComponent>;
@@ -15,6 +18,8 @@ describe('GamesComponent', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    // The sparks have their own spec; with reduced motion they stay inert here.
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     TestBed.configureTestingModule({
@@ -28,6 +33,7 @@ describe('GamesComponent', () => {
   afterEach(() => {
     http.verify();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -305,6 +311,139 @@ describe('GamesComponent', () => {
 
       expect(button().disabled).toBe(false);
       http.expectNone(`${API}/games`);
+    });
+  });
+
+  describe('highlights', () => {
+    const HIGHLIGHT_730 = `${API}/admin/games/730/highlight`;
+
+    function render(admin: boolean, highlighted?: number[] | null): void {
+      vi.spyOn(TestBed.inject(AuthService), 'user').mockReturnValue(makeCurrentUser({ is_admin: admin }));
+      create();
+      flushUsers();
+      flushGames({
+        pinned_games: [makeGame({ app_id: 730 })],
+        all_games: [makeGame({ app_id: 440 }), makeGame({ app_id: 570 })],
+        highlighted_app_ids: highlighted,
+      });
+    }
+
+    /** Per card, in page order (730, 440, 570): is it highlighted, with sparks? */
+    function state(): boolean[] {
+      return Array.from(el.querySelectorAll('.game-slot')).map(slot => {
+        const highlighted = slot.querySelector('.game-card')!.classList.contains('highlighted');
+        expect(slot.querySelector('app-spark-border') !== null).toBe(highlighted);
+        return highlighted;
+      });
+    }
+
+    const toggles = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.highlight-toggle'));
+    const dialog = () => el.querySelector<HTMLFormElement>('.password-dialog');
+
+    async function enterPassword(password: string): Promise<void> {
+      await fixture.whenStable(); // ngModel registers with its form asynchronously
+      const input = dialog()!.querySelector('input')!;
+      input.value = password;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      dialog()!.querySelector<HTMLButtonElement>('.submit')!.click();
+      fixture.detectChanges();
+    }
+
+    function rejectForPassword(): void {
+      http.expectOne(HIGHLIGHT_730).flush({ password_required: true }, { status: 403, statusText: 'Forbidden' });
+      fixture.detectChanges();
+    }
+
+    it('shows several highlighted games to players, without a button', () => {
+      render(false, [730, 570]);
+      expect(state()).toEqual([true, false, true]);
+      expect(toggles()).toHaveLength(0);
+    });
+
+    it('follows changes pushed by the server', () => {
+      render(false, []);
+      ws.gamesHighlight$.next({ highlighted_app_ids: [440] });
+      fixture.detectChanges();
+      expect(state()).toEqual([false, true, false]);
+
+      ws.gamesHighlight$.next({ highlighted_app_ids: [] });
+      fixture.detectChanges();
+      expect(state()).toEqual([false, false, false]);
+    });
+
+    it('keeps the highlights when a reload does not know them', () => {
+      render(false, [730]);
+      ws.gamesSyncComplete$.next({ message: 'done', total_games: 1 });
+      flushGames({ pinned_games: [makeGame({ app_id: 730 })], highlighted_app_ids: null });
+      expect(state()).toEqual([true]);
+    });
+
+    it('lets an admin switch a highlight on and off without opening the store', () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      render(true, []);
+
+      for (const on of [true, false]) {
+        toggles()[0].click();
+        fixture.detectChanges();
+        expect(toggles()[0].disabled).toBe(true);
+
+        const req = http.expectOne(HIGHLIGHT_730);
+        expect(req.request.method).toBe('PUT');
+        expect(req.request.body).toEqual({ highlighted: on });
+        req.flush({ highlighted_app_ids: on ? [730] : [] });
+        fixture.detectChanges();
+
+        expect(state()).toEqual([on, false, false]);
+        expect(toggles()[0].disabled).toBe(false);
+        expect(toggles()[0].getAttribute('aria-pressed')).toBe(String(on));
+      }
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('asks for the admin password, again after a wrong one, and repeats the change', async () => {
+      render(true, []);
+      toggles()[0].click();
+      rejectForPassword();
+      expect(dialog()).not.toBeNull();
+      expect(dialog()!.querySelector('.password-error')).toBeNull();
+
+      await enterPassword('wrong');
+      rejectForPassword();
+      expect(dialog()!.querySelector('.password-error')).not.toBeNull();
+
+      await enterPassword('s3cret');
+      const req = http.expectOne(HIGHLIGHT_730);
+      expect(req.request.headers.get(ADMIN_PASSWORD_HEADER)).toBe('s3cret');
+      expect(req.request.body).toEqual({ highlighted: true });
+      req.flush({ highlighted_app_ids: [730] });
+      fixture.detectChanges();
+      expect(dialog()).toBeNull();
+      expect(state()).toEqual([true, false, false]);
+    });
+
+    it('changes nothing when the password dialog is cancelled', () => {
+      render(true, []);
+      toggles()[0].click();
+      rejectForPassword();
+      dialog()!.querySelector<HTMLButtonElement>('button[type=button]')!.click();
+      fixture.detectChanges();
+
+      expect(dialog()).toBeNull();
+      expect(state()).toEqual([false, false, false]);
+    });
+
+    it('reports other errors and keeps the state', () => {
+      const error = vi.spyOn(TestBed.inject(NotificationService), 'error');
+      render(true, [730]);
+      toggles()[0].click();
+      http.expectOne(HIGHLIGHT_730).flush({}, { status: 404, statusText: 'Not Found' });
+      fixture.detectChanges();
+
+      expect(error).toHaveBeenCalledOnce();
+      expect(dialog()).toBeNull();
+      expect(state()).toEqual([true, false, false]);
+      expect(toggles()[0].disabled).toBe(false);
     });
   });
 

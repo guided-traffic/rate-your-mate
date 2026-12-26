@@ -2,7 +2,7 @@ import { Injectable, signal, inject } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AuthService } from './auth.service';
 import { ConnectionStatusService } from './connection-status.service';
-import { WebSocketMessage, VotePayload, SettingsPayload, CreditActionPayload, ChatMessagePayload, NewKingPayload, GamesSyncProgressPayload, GamesSyncCompletePayload, VoteInvalidationPayload } from '../models/websocket.model';
+import { WebSocketMessage, VotePayload, SettingsPayload, CreditActionPayload, ChatMessagePayload, NewKingPayload, GamesSyncProgressPayload, GamesSyncCompletePayload, GamesHighlightPayload, VoteInvalidationPayload } from '../models/websocket.model';
 import { Subject, Observable } from 'rxjs';
 
 @Injectable({
@@ -28,6 +28,7 @@ export class WebSocketService {
   readonly newKing$ = new Subject<NewKingPayload>();
   readonly gamesSyncProgress$ = new Subject<GamesSyncProgressPayload>();
   readonly gamesSyncComplete$ = new Subject<GamesSyncCompletePayload>();
+  readonly gamesHighlight$ = new Subject<GamesHighlightPayload>();
   readonly voteInvalidation$ = new Subject<VoteInvalidationPayload>();
 
   // General messages observable for timeline component
@@ -110,7 +111,7 @@ export class WebSocketService {
     }
   }
 
-  private handleMessage(message: WebSocketMessage<VotePayload | SettingsPayload | CreditActionPayload | ChatMessagePayload | NewKingPayload | GamesSyncProgressPayload | GamesSyncCompletePayload | VoteInvalidationPayload>): void {
+  private handleMessage(message: WebSocketMessage<VotePayload | SettingsPayload | CreditActionPayload | ChatMessagePayload | NewKingPayload | GamesSyncProgressPayload | GamesSyncCompletePayload | GamesHighlightPayload | VoteInvalidationPayload>): void {
     switch (message.type) {
       case 'new_vote':
         console.log('WebSocket: New vote received', message.payload);
@@ -144,6 +145,10 @@ export class WebSocketService {
       case 'games_sync_complete':
         console.log('WebSocket: Games sync complete received', message.payload);
         this.gamesSyncComplete$.next(message.payload as GamesSyncCompletePayload);
+        break;
+      case 'games_highlight':
+        console.log('WebSocket: Games highlight received', message.payload);
+        this.gamesHighlight$.next(message.payload as GamesHighlightPayload);
         break;
       case 'vote_invalidation':
         console.log('WebSocket: Vote invalidation received', message.payload);

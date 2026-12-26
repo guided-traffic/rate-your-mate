@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { GamesResponse, Game, SyncStatus, RefreshMyGamesResponse } from '../models/game.model';
+import { GamesHighlightPayload } from '../models/websocket.model';
 import { AdminPasswordService } from '../pages/admin/admin-password.service';
 
 @Injectable({
@@ -50,6 +51,15 @@ export class GameService {
    */
   invalidateCache(): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${environment.apiUrl}/admin/games/invalidate-cache`, {}, this.adminPassword.options());
+  }
+
+  /**
+   * Highlights a game for all players or removes its highlight (admin only).
+   * Returns all highlighted games.
+   */
+  setHighlight(appId: number, highlighted: boolean): Observable<GamesHighlightPayload> {
+    return this.http.put<GamesHighlightPayload>(
+      `${environment.apiUrl}/admin/games/${appId}/highlight`, { highlighted }, this.adminPassword.options());
   }
 
   /**

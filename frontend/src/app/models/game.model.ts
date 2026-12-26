@@ -32,6 +32,7 @@ export interface SyncStatus {
 export interface GamesResponse {
   pinned_games: Game[];
   all_games: Game[];
+  highlighted_app_ids?: number[] | null; // null or missing if unknown: keep the current highlights
   sync_status?: SyncStatus;
 }
 

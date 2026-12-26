@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -584,5 +585,33 @@ func TestGameOwnerRepository(t *testing.T) {
 		if grouped, _ := owners.GetAllOwnersGroupedByAppID(); len(grouped) != 0 {
 			t.Fatalf("left after DeleteAll: %+v", grouped)
 		}
+	})
+}
+
+func TestHighlightedGameRepository(t *testing.T) {
+	forEachDB(t, func(t *testing.T) {
+		repo := NewHighlightedGameRepository()
+		want := func(step string, ids ...int) {
+			t.Helper()
+			got, err := repo.GetAll()
+			if err != nil || got == nil || !slices.Equal(got, ids) {
+				t.Fatalf("%s: GetAll = %#v, %v; want %v", step, got, err, ids)
+			}
+		}
+		set := func(appID int, on bool) {
+			t.Helper()
+			if err := repo.Set(appID, on); err != nil {
+				t.Fatalf("Set(%d, %v): %v", appID, on, err)
+			}
+		}
+
+		want("empty")
+		set(5538620, true)
+		set(730, true)
+		set(730, true) // repeating is not an error
+		want("two games", 730, 5538620)
+		set(730, false)
+		set(730, false)
+		want("one removed", 5538620)
 	})
 }
