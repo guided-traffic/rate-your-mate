@@ -101,7 +101,8 @@ context `kubernetes-admin@wds18-main`).
 | Database | PostgreSQL, CloudNativePG cluster `rate-your-mate-postgres-cluster` (2 instances) |
 | Backend data | PVC `rate-your-mate-backend-data` at `/app/data` (game image and avatar cache; the SQLite file when `DB_TYPE=sqlite`) |
 
-- The chart version is pinned in the HelmRelease. A new release reaches production
-  only after the version is bumped in `wds18-apps-flux`, not automatically.
+- The chart version is `"*"` in the HelmChart (`repositories/helm/rate-your-mate.yml`
+  in `wds18-apps-flux`), so **every release reaches production automatically**,
+  majors and migrations included. To hold a version, pin it there.
 - The kubeconfig is admin-level: use it to inspect (`kubectl get`, logs). Change the
   cluster through the Flux repository, not with `kubectl apply/edit`.
