@@ -88,7 +88,7 @@
     "notes": "Oh Deer"
   },
   "1570330": {
-    "max_players": 8,
+    "max_players": 10,
     "notes": "West Hunt"
   },
   "4704690": {
@@ -150,5 +150,17 @@
   "505015": {
     "max_players": 9,
     "notes": "Runbow - Satura's Space Adventure (DLC)"
+  },
+  "386940": {
+    "max_players": 4,
+    "notes": "Ultimate Chicken Horse"
+  },
+  "4108000": {
+    "max_players": 4,
+    "notes": "Machine Party"
+  },
+  "5538620": {
+    "max_players": 8,
+    "notes": "Pigeon Agents"
   }
 }
