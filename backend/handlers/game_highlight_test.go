@@ -101,20 +101,19 @@ func TestSetHighlightRejects(t *testing.T) {
 	wantStatus(t, e.do(http.MethodPut, highlightPath(12345), admin, map[string]bool{"highlighted": false}), http.StatusOK)
 }
 
-func TestSetHighlightNeedsAdminPassword(t *testing.T) {
+// Highlighting needs an admin, but never the admin password.
+func TestSetHighlightWorksWithoutAdminPassword(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) { c.AdminPassword = "s3cret" })
 	admin := e.token(e.user(adminSteamID, "admin", 0))
+	alice := e.token(e.user(aliceSteamID, "alice", 0))
 	e.cacheGame(730, "Counter-Strike 2", "Multi-player")
 	on := map[string]bool{"highlighted": true}
 
-	w := e.do(http.MethodPut, highlightPath(730), admin, on)
-	wantStatus(t, w, http.StatusForbidden)
-	if !decode[struct {
-		Required bool `json:"password_required"`
-	}](t, w).Required {
-		t.Fatal("response does not say that the password is required")
+	wantStatus(t, e.do(http.MethodPut, highlightPath(730), alice, on), http.StatusForbidden)
+	wantStatus(t, e.do(http.MethodPut, highlightPath(730), admin, on), http.StatusOK)
+	if got := e.highlighted(alice); !slices.Equal(got, []int{730}) {
+		t.Fatalf("highlighted = %v", got)
 	}
-	wantStatus(t, e.doWith(http.MethodPut, highlightPath(730), admin, on, map[string]string{AdminPasswordHeader: "s3cret"}), http.StatusOK)
 }
 
 // The last broadcast must be the stored state, whatever order concurrent

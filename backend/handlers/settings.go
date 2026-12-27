@@ -314,9 +314,9 @@ func (h *SettingsHandler) AdminMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// With ADMIN_PASSWORD set, every admin request carries the password.
-		// Only the two routes of the password gate itself are exempt, so a
-		// newly added admin route is protected by default.
+		// With ADMIN_PASSWORD set, admin requests carry the password. Only
+		// the routes in adminPasswordExempt do not, so a newly added admin
+		// route is protected by default.
 		if h.cfg.AdminPassword != "" && !adminPasswordExempt[c.FullPath()] &&
 			!adminPasswordMatches(c.GetHeader(AdminPasswordHeader), h.cfg.AdminPassword) {
 			c.JSON(http.StatusForbidden, gin.H{
@@ -334,11 +334,14 @@ func (h *SettingsHandler) AdminMiddleware() gin.HandlerFunc {
 // AdminPasswordHeader carries ADMIN_PASSWORD on admin requests.
 const AdminPasswordHeader = "X-Admin-Password"
 
-// adminPasswordExempt lists the admin routes that work without the password:
-// the frontend needs them to show and check the password gate.
+// adminPasswordExempt lists the admin routes that work without the password.
+// They still need an admin.
 var adminPasswordExempt = map[string]bool{
+	// The frontend needs these to show and check the password gate.
 	"/api/v1/admin/password-required": true,
 	"/api/v1/admin/verify-password":   true,
+	// Highlighting is decoration, used outside the admin panel.
+	"/api/v1/admin/games/:app_id/highlight": true,
 }
 
 // adminPasswordMatches compares in constant time. Hashing first makes the

@@ -59,7 +59,7 @@ export class GameService {
    */
   setHighlight(appId: number, highlighted: boolean): Observable<GamesHighlightPayload> {
     return this.http.put<GamesHighlightPayload>(
-      `${environment.apiUrl}/admin/games/${appId}/highlight`, { highlighted }, this.adminPassword.options());
+      `${environment.apiUrl}/admin/games/${appId}/highlight`, { highlighted });
   }
 
   /**

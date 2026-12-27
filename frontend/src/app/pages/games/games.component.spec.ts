@@ -8,7 +8,6 @@ import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
 import { API, makeCurrentUser, makeGame, makeUser } from '../../../testing/fixtures';
 import { Game, GamesResponse } from '../../models/game.model';
-import { ADMIN_PASSWORD_HEADER } from '../admin/admin-password.service';
 
 describe('GamesComponent', () => {
   let fixture: ComponentFixture<GamesComponent>;
@@ -338,22 +337,6 @@ describe('GamesComponent', () => {
     }
 
     const toggles = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.highlight-toggle'));
-    const dialog = () => el.querySelector<HTMLFormElement>('.password-dialog');
-
-    async function enterPassword(password: string): Promise<void> {
-      await fixture.whenStable(); // ngModel registers with its form asynchronously
-      const input = dialog()!.querySelector('input')!;
-      input.value = password;
-      input.dispatchEvent(new Event('input'));
-      fixture.detectChanges();
-      dialog()!.querySelector<HTMLButtonElement>('.submit')!.click();
-      fixture.detectChanges();
-    }
-
-    function rejectForPassword(): void {
-      http.expectOne(HIGHLIGHT_730).flush({ password_required: true }, { status: 403, statusText: 'Forbidden' });
-      fixture.detectChanges();
-    }
 
     it('shows several highlighted games to players, without a button', () => {
       render(false, [730, 570]);
@@ -401,38 +384,6 @@ describe('GamesComponent', () => {
       expect(open).not.toHaveBeenCalled();
     });
 
-    it('asks for the admin password, again after a wrong one, and repeats the change', async () => {
-      render(true, []);
-      toggles()[0].click();
-      rejectForPassword();
-      expect(dialog()).not.toBeNull();
-      expect(dialog()!.querySelector('.password-error')).toBeNull();
-
-      await enterPassword('wrong');
-      rejectForPassword();
-      expect(dialog()!.querySelector('.password-error')).not.toBeNull();
-
-      await enterPassword('s3cret');
-      const req = http.expectOne(HIGHLIGHT_730);
-      expect(req.request.headers.get(ADMIN_PASSWORD_HEADER)).toBe('s3cret');
-      expect(req.request.body).toEqual({ highlighted: true });
-      req.flush({ highlighted_app_ids: [730] });
-      fixture.detectChanges();
-      expect(dialog()).toBeNull();
-      expect(state()).toEqual([true, false, false]);
-    });
-
-    it('changes nothing when the password dialog is cancelled', () => {
-      render(true, []);
-      toggles()[0].click();
-      rejectForPassword();
-      dialog()!.querySelector<HTMLButtonElement>('button[type=button]')!.click();
-      fixture.detectChanges();
-
-      expect(dialog()).toBeNull();
-      expect(state()).toEqual([false, false, false]);
-    });
-
     it('reports other errors and keeps the state', () => {
       const error = vi.spyOn(TestBed.inject(NotificationService), 'error');
       render(true, [730]);
@@ -441,7 +392,6 @@ describe('GamesComponent', () => {
       fixture.detectChanges();
 
       expect(error).toHaveBeenCalledOnce();
-      expect(dialog()).toBeNull();
       expect(state()).toEqual([true, false, false]);
       expect(toggles()[0].disabled).toBe(false);
     });

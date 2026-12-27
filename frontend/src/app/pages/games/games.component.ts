@@ -1,13 +1,11 @@
 import { Component, OnInit, OnDestroy, signal, inject, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { FormsModule } from '@angular/forms';
 import { GameService } from '../../services/game.service';
 import { UserService } from '../../services/user.service';
 import { AuthService } from '../../services/auth.service';
 import { WebSocketService } from '../../services/websocket.service';
 import { NotificationService } from '../../services/notification.service';
-import { AdminPasswordService } from '../admin/admin-password.service';
 import { SparkBorderComponent } from '../../components/spark-border/spark-border.component';
 import { Game, SyncStatus } from '../../models/game.model';
 import { User } from '../../models/user.model';
@@ -16,7 +14,7 @@ import { Subscription } from 'rxjs';
 @Component({
   selector: 'app-games',
   standalone: true,
-  imports: [CommonModule, FormsModule, SparkBorderComponent],
+  imports: [CommonModule, SparkBorderComponent],
   template: `
     <div class="games-page fade-in">
       <div class="page-header">
@@ -264,26 +262,6 @@ import { Subscription } from 'rxjs';
             (click)="toggleHighlight(game, $event)">✨</button>
         }
       </ng-template>
-
-      <!-- Admin password, asked for on the first highlight of a session -->
-      @if (passwordRequest(); as request) {
-        <div class="password-overlay" (click)="cancelPassword()" (keydown.escape)="cancelPassword()">
-          <form class="password-dialog" role="dialog" aria-modal="true" aria-labelledby="highlight-password-title"
-            (click)="$event.stopPropagation()" (ngSubmit)="submitPassword()">
-            <h3 id="highlight-password-title">🔐 Admin-Passwort</h3>
-            <p>Zum Hervorheben von Spielen wird das Admin-Passwort benötigt.</p>
-            <input type="password" name="password" aria-label="Admin-Passwort" autocomplete="current-password" autofocus
-              [(ngModel)]="passwordInput" />
-            @if (request.rejected) {
-              <span class="password-error" role="alert">Falsches Passwort</span>
-            }
-            <div class="password-actions">
-              <button type="button" (click)="cancelPassword()">Abbrechen</button>
-              <button type="submit" class="submit" [disabled]="!passwordInput">Bestätigen</button>
-            </div>
-          </form>
-        </div>
-      }
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -603,12 +581,13 @@ import { Subscription } from 'rxjs';
       position: absolute;
       top: 8px;
       left: 8px;
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 6px;
       border: 1px solid $border-light;
       background: rgba(0, 0, 0, 0.75);
-      font-size: 1.125rem;
+      font-size: 0.75rem;
       line-height: 1;
       cursor: pointer;
       filter: grayscale(1);
@@ -628,77 +607,6 @@ import { Subscription } from 'rxjs';
       &:disabled {
         opacity: 0.5;
         cursor: wait;
-      }
-    }
-
-    .password-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 1000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      background: rgba(0, 0, 0, 0.7);
-    }
-
-    .password-dialog {
-      width: 100%;
-      max-width: 360px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      padding: 24px;
-      background: $bg-secondary;
-      border: 1px solid $border-color;
-      border-radius: 12px;
-
-      h3, p {
-        margin: 0;
-      }
-
-      p {
-        color: $text-secondary;
-        font-size: 0.875rem;
-      }
-
-      input {
-        padding: 10px 12px;
-        border-radius: 8px;
-        border: 1px solid $border-light;
-        background: $bg-tertiary;
-        color: $text-primary;
-        font-size: 1rem;
-      }
-
-      .password-error {
-        color: $accent-error;
-        font-size: 0.875rem;
-      }
-
-      .password-actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-      }
-
-      button {
-        padding: 8px 16px;
-        border-radius: 8px;
-        border: 1px solid $border-color;
-        background: $bg-tertiary;
-        color: $text-primary;
-        cursor: pointer;
-
-        &.submit {
-          background: $accent-primary;
-          border-color: $accent-primary;
-        }
-
-        &:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
       }
     }
 
@@ -1062,7 +970,6 @@ export class GamesComponent implements OnInit, OnDestroy {
   private authService = inject(AuthService);
   private wsService = inject(WebSocketService);
   private notifications = inject(NotificationService);
-  private adminPassword = inject(AdminPasswordService);
 
   private subscriptions: Subscription[] = [];
 
@@ -1090,11 +997,9 @@ export class GamesComponent implements OnInit, OnDestroy {
   refreshCooldownRemaining = signal(0);
   private cooldownInterval: ReturnType<typeof setInterval> | null = null;
 
-  // Highlighted games and, for admins, the change that waits for the password
+  // Highlighted games and, for admins, the changes the server has not confirmed yet
   private highlightedAppIds = signal<ReadonlySet<number>>(new Set());
   highlightPending = signal<ReadonlySet<number>>(new Set());
-  passwordRequest = signal<{ appId: number; highlighted: boolean; rejected: boolean } | null>(null);
-  passwordInput = '';
 
   isAdmin = computed(() => this.authService.user()?.is_admin ?? false);
 
@@ -1290,20 +1195,7 @@ export class GamesComponent implements OnInit, OnDestroy {
     this.setHighlight(game.app_id, !this.isHighlighted(game.app_id));
   }
 
-  submitPassword() {
-    const request = this.passwordRequest();
-    if (!request || !this.passwordInput) return;
-    this.adminPassword.set(this.passwordInput);
-    this.cancelPassword();
-    this.setHighlight(request.appId, request.highlighted, true);
-  }
-
-  cancelPassword() {
-    this.passwordInput = '';
-    this.passwordRequest.set(null);
-  }
-
-  private setHighlight(appId: number, highlighted: boolean, passwordEntered = false) {
+  private setHighlight(appId: number, highlighted: boolean) {
     this.highlightPending.update(ids => new Set(ids).add(appId));
     const done = () => this.highlightPending.update(ids => new Set([...ids].filter(id => id !== appId)));
 
@@ -1314,11 +1206,6 @@ export class GamesComponent implements OnInit, OnDestroy {
       },
       error: (err: HttpErrorResponse) => {
         done();
-        if (err.status === 403 && err.error?.password_required) {
-          this.adminPassword.clear();
-          this.passwordRequest.set({ appId, highlighted, rejected: passwordEntered });
-          return;
-        }
         console.error('Failed to update highlight', err);
         this.notifications.error('❌ Fehler', 'Hervorhebung konnte nicht geändert werden');
       }

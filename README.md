@@ -20,7 +20,7 @@ Eine Webanwendung für LAN-Partys, bei der sich Spieler gegenseitig mit Achievem
 
 ![Games](docs/screenshots/games.png)
 
-Admins sehen auf jeder Spielkarte einen ✨-Knopf. Er schaltet einen funkensprühenden Rahmen ein und aus, für beliebig viele Spiele gleichzeitig. Die Änderung erscheint per WebSocket sofort bei allen verbundenen Spielern. Die Hervorhebung bleibt bis zum Ausschalten bestehen, auch über einen Neustart des Backends. Ist `secrets.adminPassword` gesetzt, fragt die Seite beim ersten Klick danach.
+Admins sehen auf jeder Spielkarte einen ✨-Knopf. Er schaltet einen funkensprühenden Rahmen ein und aus, für beliebig viele Spiele gleichzeitig. Die Änderung erscheint per WebSocket sofort bei allen verbundenen Spielern. Die Hervorhebung bleibt bis zum Ausschalten bestehen, auch über einen Neustart des Backends. Dafür genügen Admin-Rechte; das Admin-Passwort (`secrets.adminPassword`) wird hier nicht abgefragt.
 
 ### Rate Player
 Bewerte deine Mitspieler mit positiven oder negativen Achievements.
@@ -70,7 +70,7 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 |-----------|--------------|---------|
 | `secrets.steamApiKey` | Steam Web API Key (erforderlich) | `""` |
 | `secrets.jwtSecret` | JWT Secret für Token-Signierung (erforderlich) | `""` |
-| `secrets.adminPassword` | Optionales Admin-Passwort: wenn gesetzt, prüft das Backend es bei jedem Admin-Request (Header `X-Admin-Password`, das Admin-Panel fragt es einmal pro Sitzung ab) | `""` |
+| `secrets.adminPassword` | Optionales Admin-Passwort: wenn gesetzt, prüft das Backend es bei jedem Admin-Request außer dem Hervorheben von Spielen (Header `X-Admin-Password`, das Admin-Panel fragt es einmal pro Sitzung ab) | `""` |
 | `backend.env.BACKEND_URL` | Öffentliche URL des Backends; daraus entstehen Steam-Login-`return_to` und die Prüfung des Callbacks (bei aktivem Ingress mit `ingress.host` automatisch gesetzt) | `"http://localhost:8080"` |
 | `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe (Minimum 1, kleinere Werte werden auf 1 gesetzt) | `10` |
 | `backend.env.CREDIT_MAX` | Maximale Credits pro Spieler | `10` |
