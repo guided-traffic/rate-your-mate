@@ -42,8 +42,10 @@ describe('GamesComponent', () => {
     vi.restoreAllMocks();
   });
 
-  function create(): void {
+  /** Creates the page, by default with the "all games" section open. */
+  function create(showAllGames = true): void {
     fixture = TestBed.createComponent(GamesComponent);
+    fixture.componentInstance.showAllGames.set(showAllGames);
     el = fixture.nativeElement;
     fixture.detectChanges();
   }
@@ -64,6 +66,55 @@ describe('GamesComponent', () => {
     flushGames({ all_games: games, pinned_games: [] });
     return Array.from(el.querySelectorAll<HTMLElement>('.game-card'));
   }
+
+  describe('all games section', () => {
+    const toggle = () => el.querySelector<HTMLButtonElement>('.section-toggle')!;
+    const cards = () => Array.from(el.querySelectorAll('.game-card h3')).map(h => h.textContent);
+
+    it('starts closed', () => {
+      expect(TestBed.createComponent(GamesComponent).componentInstance.showAllGames()).toBe(false);
+    });
+
+    it('opens and closes on click, and leaves the pinned games alone', () => {
+      create(false);
+      flushUsers();
+      flushGames({
+        pinned_games: [makeGame({ app_id: 1, name: 'Pinned' })],
+        all_games: [makeGame({ app_id: 2, name: 'Other' }), makeGame({ app_id: 3, name: 'Third' })],
+      });
+
+      expect(cards()).toEqual(['Pinned']);
+      expect(toggle().getAttribute('aria-expanded')).toBe('false');
+      expect(toggle().querySelector('.count')!.textContent).toBe('2');
+
+      toggle().click();
+      fixture.detectChanges();
+      expect(cards()).toEqual(['Pinned', 'Other', 'Third']);
+      expect(toggle().getAttribute('aria-expanded')).toBe('true');
+
+      toggle().click();
+      fixture.detectChanges();
+      expect(cards()).toEqual(['Pinned']);
+    });
+
+    it('stays open when the games are reloaded', () => {
+      create(false);
+      flushUsers();
+      flushGames({ all_games: [makeGame({ app_id: 1, name: 'One' })] });
+      toggle().click();
+      ws.gamesSyncComplete$.next({ message: 'done', total_games: 2 });
+      flushGames({ all_games: [makeGame({ app_id: 1, name: 'One' }), makeGame({ app_id: 2, name: 'Two' })] });
+      expect(cards()).toEqual(['One', 'Two']);
+    });
+
+    it('shows the hint without games, with nothing to open', () => {
+      create(false);
+      flushUsers();
+      flushGames({ all_games: [] });
+      expect(el.querySelector('.empty-state')).not.toBeNull();
+      expect(toggle().disabled).toBe(true);
+    });
+  });
 
   describe('review score', () => {
     it.each([-1, -100])('is hidden when review_score is %i (not enough reviews)', score => {

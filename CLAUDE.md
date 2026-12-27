@@ -67,6 +67,10 @@ they do not need. What makes it fast, and what to keep in mind when changing it:
 - The games component is part of the main bundle, and the login callback is a guard
   ([auth-callback.guard.ts](frontend/src/app/guards/auth-callback.guard.ts)), not a page.
   Do not import `FormsModule` in the games component: it adds 40 KB to the main bundle.
+- The section with all other games starts closed and has no cards in the DOM until it
+  is opened.
+- `index.html` is sent with `no-cache`, so a new release shows up on the next visit;
+  the hashed bundles are kept for a year.
 - Nothing covers the page while `/auth/me` runs; the overlay is for a lost backend only.
 - **Server**: `buildGamesFromCache` loads owners and games with one query each. Never
   query per game there: players own thousands. The result stays in memory for 5 minutes.

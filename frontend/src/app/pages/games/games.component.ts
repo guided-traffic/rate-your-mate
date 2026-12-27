@@ -169,9 +169,13 @@ import { Subscription } from 'rxjs';
         <!-- All Games Section -->
         <section class="games-section">
           <h2>
-            <span class="section-icon">🎲</span>
-            Alle Multiplayer Spiele
-            <span class="count">{{ allGames().length }}</span>
+            <button type="button" class="section-toggle" [attr.aria-expanded]="showAllGames()" [disabled]="allGames().length === 0"
+              (click)="showAllGames.set(!showAllGames())">
+              <span class="section-icon">🎲</span>
+              Alle Multiplayer Spiele
+              <span class="count">{{ allGames().length }}</span>
+              <span class="chevron" aria-hidden="true"></span>
+            </button>
           </h2>
 
           @if (allGames().length === 0 && pinnedGames().length === 0) {
@@ -180,7 +184,7 @@ import { Subscription } from 'rxjs';
               <p>Noch keine Multiplayer-Spiele gefunden.</p>
               <p class="hint">Spiele werden geladen sobald Spieler sich anmelden.</p>
             </div>
-          } @else {
+          } @else if (showAllGames()) {
             <div class="games-grid">
               @for (game of allGames(); track game.app_id) {
                 <div class="game-slot">
@@ -575,6 +579,46 @@ import { Subscription } from 'rxjs';
           padding: 4px 10px;
           border-radius: 12px;
           font-weight: normal;
+        }
+      }
+
+      .section-toggle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 0;
+        border: none;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+
+        .chevron {
+          width: 10px;
+          height: 10px;
+          margin: 0 6px 0 auto;
+          border-right: 2px solid $text-secondary;
+          border-bottom: 2px solid $text-secondary;
+          transform: rotate(45deg); // points down: more to open
+          transition: transform 0.2s;
+        }
+
+        &[aria-expanded='true'] .chevron {
+          transform: rotate(225deg);
+        }
+
+        &:hover:not(:disabled) .chevron {
+          border-color: $accent-primary;
+        }
+
+        &:disabled {
+          cursor: default;
+
+          .chevron {
+            display: none;
+          }
         }
       }
 
@@ -1017,6 +1061,8 @@ export class GamesComponent implements OnInit, OnDestroy {
   error = signal<string | null>(null);
   pinnedGames = signal<Game[]>([]);
   allGames = signal<Game[]>([]);
+  // The section "Alle Multiplayer Spiele" starts closed; its cards exist only while it is open
+  showAllGames = signal(false);
   users = signal<User[]>([]);
 
   // Sync status signals

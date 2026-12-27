@@ -21,6 +21,8 @@ Eine Webanwendung für LAN-Partys, bei der sich Spieler gegenseitig mit Achievem
 
 ![Games](docs/screenshots/games.png)
 
+Die gepinnten Spiele stehen oben. „Alle Multiplayer Spiele“ darunter ist beim Öffnen der Seite zugeklappt und lässt sich per Klick auf die Überschrift auf- und zuklappen.
+
 Admins sehen auf jeder Spielkarte einen ✨-Knopf. Er schaltet einen funkensprühenden Rahmen ein und aus, für beliebig viele Spiele gleichzeitig. Die Änderung erscheint per WebSocket sofort bei allen verbundenen Spielern. Die Hervorhebung bleibt bis zum Ausschalten bestehen, auch über einen Neustart des Backends. Dafür genügen Admin-Rechte; das Admin-Passwort (`secrets.adminPassword`) wird hier nicht abgefragt.
 
 Ein Band unter dem Bild zeigt, ob ein Spiel zur Gruppengröße passt. Ab `PLAYER_HIGHLIGHT_PRIMARY` Spielern ist es leuchtend limettengrün („Platz für alle 8“), darunter ab `PLAYER_HIGHLIGHT_SECONDARY` Spielern gedämpft („Platz für 6“). Grundlage ist die maximale Spielerzahl aus den Spiel-Metadaten ([game_metadata.json](backend/defaults/game_metadata.json), überschreibbar mit `gameMetadata`). Spiele ohne Eintrag bekommen kein Band.
