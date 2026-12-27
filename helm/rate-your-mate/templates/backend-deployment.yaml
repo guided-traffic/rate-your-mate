@@ -6,13 +6,14 @@ metadata:
     {{- include "rate-your-mate.backendLabels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
-  {{- if eq .Values.database.type "sqlite" }}
-  # SQLite requires exclusive access - use Recreate strategy to avoid SQLITE_BUSY errors
-  # during deployments (only one pod can access the database at a time)
+  {{- $persistence := .Values.backend.persistence }}
+  {{- if or (eq .Values.database.type "sqlite") (and $persistence.enabled (ne $persistence.accessMode "ReadWriteMany")) }}
+  # The old pod has to stop before the new one starts: only one pod can use the
+  # SQLite database at a time, and a volume that is not ReadWriteMany attaches to
+  # one node only, so a new pod on another node would wait for it forever.
   strategy:
     type: Recreate
   {{- else }}
-  # MySQL supports multiple replicas with RollingUpdate strategy
   strategy:
     type: RollingUpdate
     rollingUpdate:

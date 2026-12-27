@@ -42,7 +42,8 @@ backend:
     enabled: false
     # Storage class - leave empty for default, set to "-" for no storage class
     storageClass: ""
-    # Access mode
+    # Access mode. Unless it is ReadWriteMany, the backend is updated with the
+    # Recreate strategy: a short interruption instead of a rolling update
     accessMode: ReadWriteOnce
     # Size of the persistent volume
     size: 1Gi
