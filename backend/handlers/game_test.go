@@ -110,6 +110,21 @@ func TestGetMultiplayerGamesFromCache(t *testing.T) {
 	waitForPaths(t, cdn, "/steam/apps/730/header.jpg", "/steam/apps/440/header.jpg", "/steam/apps/570/header.jpg")
 }
 
+func TestGetMultiplayerGamesReturnsPlayerHighlight(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) {
+		c.PlayerHighlightPrimary = 8
+		c.PlayerHighlightSecondary = 4
+	})
+	alice := e.user(aliceSteamID, "alice", 0)
+
+	got := decode[struct {
+		PlayerHighlight map[string]int `json:"player_highlight"`
+	}](t, e.do(http.MethodGet, "/api/v1/games", e.token(alice), nil)).PlayerHighlight
+	if len(got) != 2 || got["primary"] != 8 || got["secondary"] != 4 {
+		t.Fatalf("player_highlight = %v", got)
+	}
+}
+
 func TestGetMultiplayerGamesWithoutOwnersNeedsSync(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) { c.PinnedGameIDs = []int{440, 620} })
 	alice := e.user(aliceSteamID, "alice", 0)

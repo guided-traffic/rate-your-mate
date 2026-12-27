@@ -83,6 +83,11 @@ type Config struct {
 	PinnedGameIDs    []int  // App IDs of pinned/featured games
 	GameMetadataPath string // Path to game_metadata.json (can be overridden via ConfigMap)
 
+	// Games for at least this many players are marked in the games list; 0
+	// turns the level off. Primary is meant to be the size of the LAN party.
+	PlayerHighlightPrimary   int
+	PlayerHighlightSecondary int
+
 	// Countdown
 	CountdownTarget time.Time // Target time for countdown (when it reaches zero, voting pause is lifted)
 
@@ -216,6 +221,10 @@ func Load() *Config {
 		// Game Metadata (default path, can be overridden via ConfigMap mount in K8s)
 		GameMetadataPath: getEnv("GAME_METADATA_PATH", "defaults/game_metadata.json"),
 
+		// Marking of games by player count
+		PlayerHighlightPrimary:   getEnvAsInt("PLAYER_HIGHLIGHT_PRIMARY", 0),
+		PlayerHighlightSecondary: getEnvAsInt("PLAYER_HIGHLIGHT_SECONDARY", 0),
+
 		// Countdown
 		CountdownTarget: getEnvAsTime("COUNTDOWN_TARGET", time.Time{}),
 	}
@@ -237,6 +246,9 @@ func (c *Config) validate() {
 	if c.CreditIntervalMinutes < minCreditIntervalMinutes {
 		log.Printf("WARNING: CREDIT_INTERVAL_MINUTES=%d is below the minimum, using %d", c.CreditIntervalMinutes, minCreditIntervalMinutes)
 		c.CreditIntervalMinutes = minCreditIntervalMinutes
+	}
+	if c.PlayerHighlightPrimary > 0 && c.PlayerHighlightSecondary >= c.PlayerHighlightPrimary {
+		log.Printf("WARNING: PLAYER_HIGHLIGHT_SECONDARY=%d has no effect, it is not below PLAYER_HIGHLIGHT_PRIMARY=%d", c.PlayerHighlightSecondary, c.PlayerHighlightPrimary)
 	}
 	for _, id := range c.BannedSteamIDs {
 		if slices.Contains(c.AdminSteamIDs, id) {

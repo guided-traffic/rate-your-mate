@@ -7,7 +7,7 @@ import { AuthService } from '../../services/auth.service';
 import { WebSocketService } from '../../services/websocket.service';
 import { NotificationService } from '../../services/notification.service';
 import { SparkBorderComponent } from '../../components/spark-border/spark-border.component';
-import { Game, SyncStatus } from '../../models/game.model';
+import { Game, PlayerHighlight, SyncStatus } from '../../models/game.model';
 import { User } from '../../models/user.model';
 import { Subscription } from 'rxjs';
 
@@ -102,6 +102,7 @@ import { Subscription } from 'rxjs';
                       <img [src]="game.header_image_url" [alt]="game.name" loading="lazy" />
                       <ng-container *ngTemplateOutlet="highlightToggle; context: { $implicit: game }" />
                     </div>
+                    <ng-container *ngTemplateOutlet="playerBand; context: { $implicit: game }" />
                     <div class="game-info">
                       <div class="game-title-row">
                         <div class="title-with-players">
@@ -191,6 +192,7 @@ import { Subscription } from 'rxjs';
                         {{ game.owner_count }}x
                       </div>
                     </div>
+                    <ng-container *ngTemplateOutlet="playerBand; context: { $implicit: game }" />
                     <div class="game-info">
                       <div class="game-title-row">
                         <div class="title-with-players">
@@ -260,6 +262,13 @@ import { Subscription } from 'rxjs';
             [title]="isHighlighted(game.app_id) ? 'Hervorhebung beenden' : 'Für alle hervorheben'"
             [disabled]="highlightPending().has(game.app_id)"
             (click)="toggleHighlight(game, $event)">✨</button>
+        }
+      </ng-template>
+
+      <!-- Band below the image of games that enough players can play together -->
+      <ng-template #playerBand let-game>
+        @if (getPlayerBand(game); as band) {
+          <div class="player-band" [class.primary]="band.primary">{{ band.text }}</div>
         }
       </ng-template>
     </div>
@@ -607,6 +616,21 @@ import { Subscription } from 'rxjs';
       &:disabled {
         opacity: 0.5;
         cursor: wait;
+      }
+    }
+
+    .player-band {
+      padding: 5px 8px;
+      text-align: center;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      background: #29331a;
+      color: #d0f08f;
+
+      &.primary {
+        background: #a3e635;
+        color: #1a2600;
+        font-weight: 700;
       }
     }
 
@@ -1001,6 +1025,9 @@ export class GamesComponent implements OnInit, OnDestroy {
   private highlightedAppIds = signal<ReadonlySet<number>>(new Set());
   highlightPending = signal<ReadonlySet<number>>(new Set());
 
+  // From which player count on games are marked, set by the server
+  private playerHighlight = signal<PlayerHighlight>({ primary: 0, secondary: 0 });
+
   isAdmin = computed(() => this.authService.user()?.is_admin ?? false);
 
   // Map of steamId -> username for displaying owner names
@@ -1087,6 +1114,7 @@ export class GamesComponent implements OnInit, OnDestroy {
         this.pinnedGames.set(response.pinned_games || []);
         this.allGames.set(response.all_games || []);
         this.applyHighlights(response.highlighted_app_ids);
+        this.applyPlayerHighlight(response.player_highlight);
         this.loading.set(false);
 
         // Check sync status and trigger background sync if needed
@@ -1118,6 +1146,7 @@ export class GamesComponent implements OnInit, OnDestroy {
         this.pinnedGames.set(response.pinned_games || []);
         this.allGames.set(response.all_games || []);
         this.applyHighlights(response.highlighted_app_ids);
+        this.applyPlayerHighlight(response.player_highlight);
       },
       error: (err) => console.error('Failed to reload games after sync', err)
     });
@@ -1188,6 +1217,21 @@ export class GamesComponent implements OnInit, OnDestroy {
     if (appIds) {
       this.highlightedAppIds.set(new Set(appIds));
     }
+  }
+
+  private applyPlayerHighlight(levels: PlayerHighlight | undefined) {
+    if (levels) {
+      this.playerHighlight.set(levels);
+    }
+  }
+
+  /** The band for a game's player count, or null if no level applies or the count is unknown. */
+  getPlayerBand(game: Game): { primary: boolean; text: string } | null {
+    const { primary, secondary } = this.playerHighlight();
+    const max = game.max_players ?? 0;
+    if (primary > 0 && max >= primary) return { primary: true, text: `Platz für alle ${primary}` };
+    if (secondary > 0 && max >= secondary) return { primary: false, text: `Platz für ${max}` };
+    return null;
   }
 
   toggleHighlight(game: Game, event: Event) {

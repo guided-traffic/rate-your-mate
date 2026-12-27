@@ -76,6 +76,14 @@ backend:
     # Find App IDs at https://steamdb.info/ or in Steam Store URLs
     # Examples: 730 (CS2), 252490 (Rust), 4000 (Garry's Mod), 945360 (Among Us)
     PINNED_GAME_IDS: ""
+    # Mark games by the number of players they support (max_players in the game
+    # metadata, see gameMetadata; games without a number are never marked).
+    # Primary: games for at least this many players get a bright band. Set it
+    # to the size of your LAN party. "0" turns the level off.
+    PLAYER_HIGHLIGHT_PRIMARY: "0"
+    # Secondary: games below the primary value, but for at least this many
+    # players, get a subdued band. "0" turns the level off.
+    PLAYER_HIGHLIGHT_SECONDARY: "0"
     # Initial countdown target for the login page (RFC3339 format)
     # When the countdown reaches zero, voting pause is automatically lifted
     # Example: "2024-12-31T18:00:00Z" or "2024-12-31T19:00:00+01:00"

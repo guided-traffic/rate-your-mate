@@ -29,10 +29,17 @@ export interface SyncStatus {
   total: number;
 }
 
+/** Games for at least this many players are marked; 0 turns a level off. */
+export interface PlayerHighlight {
+  primary: number;
+  secondary: number;
+}
+
 export interface GamesResponse {
   pinned_games: Game[];
   all_games: Game[];
   highlighted_app_ids?: number[] | null; // null or missing if unknown: keep the current highlights
+  player_highlight?: PlayerHighlight;
   sync_status?: SyncStatus;
 }
 

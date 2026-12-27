@@ -77,6 +77,10 @@ func (h *GameHandler) GetMultiplayerGames(c *gin.Context) {
 		"pinned_games":        games.PinnedGames,
 		"all_games":           games.AllGames,
 		"highlighted_app_ids": highlighted,
+		"player_highlight": gin.H{
+			"primary":   h.cfg.PlayerHighlightPrimary,
+			"secondary": h.cfg.PlayerHighlightSecondary,
+		},
 		"sync_status": gin.H{
 			"needs_sync":   needsSync && !isSyncing,
 			"is_syncing":   isSyncing,

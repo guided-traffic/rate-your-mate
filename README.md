@@ -12,6 +12,7 @@ Eine Webanwendung für LAN-Partys, bei der sich Spieler gegenseitig mit Achievem
 - 💬 **Chat** - Integrierter Chat für die Community
 - 🎲 **Games** - Übersicht der aktuellen Spiele
 - ✨ **Spiele hervorheben** - Admins geben Spielen einen funkensprühenden Rahmen, live bei allen Spielern
+- 👥 **Passend zur Gruppengröße** - Spiele, die alle zusammen spielen können, tragen ein Band; die Schwellen kommen aus den Helm-Werten
 
 ## 📸 Screenshots
 
@@ -21,6 +22,15 @@ Eine Webanwendung für LAN-Partys, bei der sich Spieler gegenseitig mit Achievem
 ![Games](docs/screenshots/games.png)
 
 Admins sehen auf jeder Spielkarte einen ✨-Knopf. Er schaltet einen funkensprühenden Rahmen ein und aus, für beliebig viele Spiele gleichzeitig. Die Änderung erscheint per WebSocket sofort bei allen verbundenen Spielern. Die Hervorhebung bleibt bis zum Ausschalten bestehen, auch über einen Neustart des Backends. Dafür genügen Admin-Rechte; das Admin-Passwort (`secrets.adminPassword`) wird hier nicht abgefragt.
+
+Ein Band unter dem Bild zeigt, ob ein Spiel zur Gruppengröße passt. Ab `PLAYER_HIGHLIGHT_PRIMARY` Spielern ist es leuchtend limettengrün („Platz für alle 8“), darunter ab `PLAYER_HIGHLIGHT_SECONDARY` Spielern gedämpft („Platz für 6“). Grundlage ist die maximale Spielerzahl aus den Spiel-Metadaten ([game_metadata.json](backend/defaults/game_metadata.json), überschreibbar mit `gameMetadata`). Spiele ohne Eintrag bekommen kein Band.
+
+```yaml
+backend:
+  env:
+    PLAYER_HIGHLIGHT_PRIMARY: "8"    # example
+    PLAYER_HIGHLIGHT_SECONDARY: "4"  # example
+```
 
 ### Rate Player
 Bewerte deine Mitspieler mit positiven oder negativen Achievements.
@@ -78,6 +88,8 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 | `backend.env.ADMIN_STEAM_IDS` | Steam IDs mit Admin-Rechten: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |
 | `backend.env.BANNED_STEAM_IDS` | Steam IDs, die sich nie anmelden dürfen: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |
 | `backend.env.PINNED_GAME_IDS` | Steam App IDs, die oben in der Spieleliste stehen, in dieser Reihenfolge: komma-separierter String oder YAML-Liste | `""` |
+| `backend.env.PLAYER_HIGHLIGHT_PRIMARY` | Spiele für mindestens so viele Spieler bekommen ein leuchtendes Band, gedacht für die Größe der LAN-Party (`"0"` = aus) | `"0"` |
+| `backend.env.PLAYER_HIGHLIGHT_SECONDARY` | Spiele unterhalb des ersten Werts, aber für mindestens so viele Spieler, bekommen ein gedämpftes Band (`"0"` = aus) | `"0"` |
 | `ingress.enabled` | Ingress aktivieren | `false` |
 | `ingress.hosts` | Ingress Hosts Konfiguration | `[]` |
 

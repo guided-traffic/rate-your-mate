@@ -313,6 +313,54 @@ describe('GamesComponent', () => {
     });
   });
 
+  describe('player count band', () => {
+    const LEVELS = { primary: 8, secondary: 4 };
+
+    function bands(section = ''): (string | null)[] {
+      return Array.from(el.querySelectorAll(`${section} .game-card`)).map(card => {
+        const band = card.querySelector('.player-band');
+        return band && `${band.classList.contains('primary') ? 'primary' : 'secondary'}: ${band.textContent}`;
+      });
+    }
+
+    function render(counts: (number | undefined)[], player_highlight?: { primary: number; secondary: number }): void {
+      create();
+      flushUsers();
+      flushGames({ all_games: counts.map((max_players, i) => makeGame({ app_id: i + 1, max_players })), player_highlight });
+    }
+
+    it('marks games by the levels of the server', () => {
+      render([32, 8, 7, 4, 3, 0, undefined], LEVELS);
+      expect(bands()).toEqual([
+        'primary: Platz für alle 8', 'primary: Platz für alle 8',
+        'secondary: Platz für 7', 'secondary: Platz für 4',
+        null, null, null,
+      ]);
+    });
+
+    it.each([
+      ['both levels off', { primary: 0, secondary: 0 }, [null, null]],
+      ['only the primary level', { primary: 8, secondary: 0 }, ['primary: Platz für alle 8', null]],
+      ['only the secondary level', { primary: 0, secondary: 4 }, ['secondary: Platz für 8', 'secondary: Platz für 4']],
+      ['no levels from the server', undefined, [null, null]],
+    ])('handles %s', (_, levels, expected) => {
+      render([8, 4], levels);
+      expect(bands()).toEqual(expected);
+    });
+
+    it('marks pinned games and follows changed levels on a quiet reload', () => {
+      const games = { pinned_games: [makeGame({ app_id: 1, max_players: 8 })], all_games: [] };
+      create();
+      flushUsers();
+      flushGames({ ...games, player_highlight: LEVELS });
+      expect(bands('.pinned-section')).toEqual(['primary: Platz für alle 8']);
+
+      ws.gamesSyncComplete$.next({ message: 'done', total_games: 1 });
+      flushGames({ ...games, player_highlight: { primary: 10, secondary: 4 } });
+      expect(bands('.pinned-section')).toEqual(['secondary: Platz für 8']);
+    });
+  });
+
   describe('highlights', () => {
     const HIGHLIGHT_730 = `${API}/admin/games/730/highlight`;
 

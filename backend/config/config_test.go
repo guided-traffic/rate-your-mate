@@ -56,3 +56,24 @@ func TestCreditIntervalMinimum(t *testing.T) {
 		t.Fatalf("valid interval changed to %d", got)
 	}
 }
+
+func TestPlayerHighlightFromEnv(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	for _, tc := range []struct {
+		primary, secondary         string
+		wantPrimary, wantSecondary int
+	}{
+		{"8", "4", 8, 4},
+		{"0", "4", 0, 4},
+		{"", "", 0, 0},
+		{"eight", "4", 0, 4},
+	} {
+		t.Setenv("PLAYER_HIGHLIGHT_PRIMARY", tc.primary)
+		t.Setenv("PLAYER_HIGHLIGHT_SECONDARY", tc.secondary)
+		cfg := Load()
+		if cfg.PlayerHighlightPrimary != tc.wantPrimary || cfg.PlayerHighlightSecondary != tc.wantSecondary {
+			t.Errorf("%q/%q: got %d/%d, want %d/%d", tc.primary, tc.secondary,
+				cfg.PlayerHighlightPrimary, cfg.PlayerHighlightSecondary, tc.wantPrimary, tc.wantSecondary)
+		}
+	}
+}
