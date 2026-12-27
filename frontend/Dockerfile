@@ -21,16 +21,15 @@ RUN npm run build -- --configuration=production
 RUN find dist/frontend/browser -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -9 -k {} +
 
 # Production stage
-FROM nginx:1.31.10-alpine-slim
+# nginx comes from Alpine itself: the official nginx images are still based on
+# Alpine 3.24, which lacks some busybox fixes.
+FROM alpine:3.25.1
 
-# Pull in security fixes published after the base image was built
-RUN apk upgrade --no-cache
-
-# Remove default entrypoint scripts that try to modify config files
-RUN rm -rf /docker-entrypoint.d/*
+# The upgrade pulls in security fixes published after the base image was built
+RUN apk upgrade --no-cache && apk add --no-cache nginx
 
 # Create temp directories for read-only filesystem and set permissions
-RUN mkdir -p /tmp/nginx-client-body /tmp/nginx-proxy /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi && \
+RUN mkdir -p /var/cache/nginx /tmp/nginx-client-body /tmp/nginx-proxy /tmp/nginx-fastcgi /tmp/nginx-uwsgi /tmp/nginx-scgi && \
     mkdir -p /usr/share/nginx/html && \
     chown -R nginx:nginx /tmp/nginx-* /var/cache/nginx /usr/share/nginx/html && \
     chmod -R 755 /tmp/nginx-* /var/cache/nginx
@@ -50,4 +49,7 @@ EXPOSE 8080
 # Run as nginx user
 USER nginx
 
-CMD ["nginx", "-g", "daemon off;"]
+STOPSIGNAL SIGQUIT
+
+# -e: the built-in error log path is not writable for the user the chart sets
+CMD ["nginx", "-e", "/dev/stderr", "-g", "daemon off;"]
