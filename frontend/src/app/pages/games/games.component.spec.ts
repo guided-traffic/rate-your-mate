@@ -1,3 +1,4 @@
+import type { MockInstance } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -6,7 +7,8 @@ import { GamesComponent } from './games.component';
 import { WebSocketService } from '../../services/websocket.service';
 import { AuthService } from '../../services/auth.service';
 import { NotificationService } from '../../services/notification.service';
-import { API, makeCurrentUser, makeGame, makeUser } from '../../../testing/fixtures';
+import { storeGames } from '../../services/games-store';
+import { API, TOKEN_KEY, jwtExpiringIn, makeCurrentUser, makeGame, makeUser } from '../../../testing/fixtures';
 import { Game, GamesResponse } from '../../models/game.model';
 
 describe('GamesComponent', () => {
@@ -14,11 +16,15 @@ describe('GamesComponent', () => {
   let el: HTMLElement;
   let http: HttpTestingController;
   let ws: WebSocketService;
+  let afterPaint: MockInstance<(cb: () => void) => void>;
 
   beforeEach(() => {
     localStorage.clear();
     // The sparks have their own spec; with reduced motion they stay inert here.
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    // The other games wait for the paint of the pinned ones; here it happens at once.
+    afterPaint = vi.spyOn(GamesComponent.prototype as unknown as { afterPaint(cb: () => void): void }, 'afterPaint')
+      .mockImplementation(cb => cb());
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     TestBed.configureTestingModule({
@@ -190,6 +196,82 @@ describe('GamesComponent', () => {
     flushGames({ all_games: [makeGame()] });
     expect(el.querySelector('.error')).toBeNull();
     expect(el.querySelectorAll('.game-card')).toHaveLength(1);
+  });
+
+  describe('pinned games first', () => {
+    const names = (section: string) => Array.from(el.querySelectorAll(`${section} h3`)).map(h => h.textContent);
+
+    it('renders them a frame before the other games', () => {
+      afterPaint.mockImplementation(() => {});
+      create();
+      flushUsers();
+      flushGames({ pinned_games: [makeGame({ app_id: 1, name: 'Pinned' })], all_games: [makeGame({ app_id: 2, name: 'Other' })] });
+
+      expect(names('.games-section')).toEqual(['Pinned']);
+      expect(afterPaint).toHaveBeenCalledTimes(1);
+      afterPaint.mock.calls[0][0]();
+      fixture.detectChanges();
+      expect(names('.games-section')).toEqual(['Pinned', 'Other']);
+    });
+
+    it('loads the images of the first screen at once and the rest lazily', () => {
+      create();
+      flushUsers();
+      flushGames({ pinned_games: Array.from({ length: 12 }, (_, i) => makeGame({ app_id: i + 1 })), all_games: [makeGame({ app_id: 99 })] });
+
+      const loading = Array.from(el.querySelectorAll<HTMLImageElement>('.game-image img'))
+        .map(i => i.loading ?? i.getAttribute('loading')); // jsdom does not know the property
+      expect(loading).toEqual([...Array(9).fill('eager'), ...Array(4).fill('lazy')]);
+    });
+
+    describe('from the last visit', () => {
+      function createWithStored(): void {
+        const token = jwtExpiringIn(3600);
+        localStorage.setItem(TOKEN_KEY, token);
+        storeGames(token, {
+          pinned_games: [makeGame({ app_id: 1, name: 'Old name', max_players: 8 }), makeGame({ app_id: 2, name: 'Unpinned since' })],
+          highlighted_app_ids: [1],
+          player_highlight: { primary: 8, secondary: 4 },
+        });
+        create();
+      }
+
+      it('shows them before any answer and then replaces them in place', () => {
+        createWithStored();
+        expect(names('.pinned-section')).toEqual(['Old name', 'Unpinned since']);
+        expect(el.querySelector('.pinned-section .highlighted .player-band')!.textContent).toBe('Platz für alle 8');
+        expect(el.querySelector('.loading')).not.toBeNull(); // the other games are still on their way
+        const card = el.querySelector('.game-card');
+
+        flushUsers();
+        flushGames({ pinned_games: [makeGame({ app_id: 1, name: 'New name' })], all_games: [makeGame({ app_id: 3, name: 'Other' })], highlighted_app_ids: [] });
+
+        expect(names('.games-section')).toEqual(['New name', 'Other']);
+        expect(el.querySelector('.game-card')).toBe(card);
+        expect(el.querySelector('.highlighted')).toBeNull();
+        expect(el.querySelector('.loading')).toBeNull();
+      });
+
+      it('keeps them on screen when the request fails', () => {
+        createWithStored();
+        flushUsers();
+        http.expectOne(`${API}/games`).flush({}, { status: 500, statusText: 'Server Error' });
+        fixture.detectChanges();
+
+        expect(names('.pinned-section')).toHaveLength(2);
+        expect(el.querySelector('.error')).not.toBeNull();
+      });
+    });
+  });
+
+  it('shows owner names as soon as the users arrive after the games', () => {
+    create();
+    flushGames({ all_games: [makeGame({ owners: ['S-ALICE'] })] });
+    expect(el.querySelector('.tooltip-owner')!.textContent).toBe('S-ALICE');
+
+    flushUsers();
+    fixture.detectChanges();
+    expect(el.querySelector('.tooltip-owner')!.textContent).toBe('Alice');
   });
 
   describe('background sync', () => {

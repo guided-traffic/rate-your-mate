@@ -51,6 +51,33 @@ admin settings: every change of the pinned list restarts the backend.
 - Results are cached in `game_cache` for 24 h; failed fetches are retried after 24 h;
   a 429 pauses all Store calls for 5 min.
 
+## Loading speed of the games page
+
+`/games` is the start page, and its pinned games must never wait for anything
+they do not need. What makes it fast, and what to keep in mind when changing it:
+
+- **Early request**: an inline script in [index.html](frontend/src/index.html) asks
+  for `GET /api/v1/games` and the first 9 images while the bundle still loads.
+  [game.service.ts](frontend/src/app/services/game.service.ts) takes the result over
+  and sends its own request if there is none. The script repeats the token key, the
+  path and the image count (`eagerImages` in the component); change both places.
+- **Stored list**: [games-store.ts](frontend/src/app/services/games-store.ts) keeps the
+  pinned games in localStorage for the next visit. An entry belongs to one login (the
+  signature of its token) and `AuthService.removeToken()` deletes it.
+- The games component is part of the main bundle, and the login callback is a guard
+  ([auth-callback.guard.ts](frontend/src/app/guards/auth-callback.guard.ts)), not a page.
+  Do not import `FormsModule` in the games component: it adds 40 KB to the main bundle.
+- Nothing covers the page while `/auth/me` runs; the overlay is for a lost backend only.
+- **Server**: `buildGamesFromCache` loads owners and games with one query each. Never
+  query per game there: players own thousands. The result stays in memory for 5 minutes.
+- The ingress does not compress, so [gzip.go](backend/middleware/gzip.go) compresses
+  the JSON of the protected routes, and the frontend image holds `.gz` files that nginx
+  serves with `gzip_static`.
+- **Images** (`/api/v1/games/images/<app id>.jpg`): browsers keep them for one day.
+  The URL has no version, so do not raise that. Without a local copy the answer is a
+  redirect to the Steam CDN, kept for 10 minutes, the same time a failed download is
+  not repeated.
+
 ## Build and test
 
 ```sh

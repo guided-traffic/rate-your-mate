@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { environment } from '../../environments/environment';
 import { CurrentUser } from '../models/user.model';
+import { clearStoredGames } from './games-store';
 
 @Injectable({
   providedIn: 'root'
@@ -109,6 +110,7 @@ export class AuthService {
 
   removeToken(): void {
     localStorage.removeItem(this.TOKEN_KEY);
+    clearStoredGames();
     this.tokenExists.set(false);
     this.currentUser.set(null);
   }
@@ -141,13 +143,19 @@ export class AuthService {
 
   loadCurrentUser(): void {
     this.loading.set(true);
+    // A login can replace the token while the request for the previous one is
+    // still running; its answer must not touch the new session.
+    const token = localStorage.getItem(this.TOKEN_KEY);
+    const outdated = () => token !== localStorage.getItem(this.TOKEN_KEY);
     this.http.get<{ user: CurrentUser }>(`${environment.apiUrl}/auth/me`).subscribe({
       next: (response) => {
+        if (outdated()) return;
         this.currentUser.set(response.user);
         this.loading.set(false);
       },
       error: (error) => {
         console.error('[AuthService] loadCurrentUser - Error:', error.status, error.message);
+        if (outdated()) return;
         this.loading.set(false);
 
         // Clear token and redirect for authentication errors:

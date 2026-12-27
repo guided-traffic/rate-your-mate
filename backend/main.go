@@ -176,7 +176,7 @@ func main() {
 
 		// Protected routes
 		protected := api.Group("")
-		protected.Use(middleware.AuthMiddleware(authHandler.GetJWTService(), userRepo))
+		protected.Use(middleware.Gzip(), middleware.AuthMiddleware(authHandler.GetJWTService(), userRepo))
 		{
 			// Auth
 			protected.GET("/auth/me", authHandler.Me)

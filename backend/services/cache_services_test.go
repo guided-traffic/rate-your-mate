@@ -7,6 +7,7 @@ import (
 	"sort"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // imageServer serves body with status and counts requests per original host+path.
@@ -99,6 +100,52 @@ func TestCacheImageFailuresLeaveNoFile(t *testing.T) {
 	before := srv.hits.Load()
 	if blocked.CacheImage(3) || blocked.CacheImageFromURL(3, "https://cdn.example/3.jpg") || srv.hits.Load() != before {
 		t.Fatal("download attempted without a cache directory")
+	}
+}
+
+func TestCacheImageWaitsAfterFailure(t *testing.T) {
+	srv := &imageServer{status: http.StatusNotFound}
+	s := newImageCache(t, srv)
+
+	if s.CacheImage(1) || s.CacheImage(1) || srv.hits.Load() != 1 {
+		t.Fatalf("failed download repeated: %d requests", srv.hits.Load())
+	}
+	if s.CacheImage(2) || srv.hits.Load() != 2 {
+		t.Fatal("failure of one game blocked another")
+	}
+
+	// The URL from the store is a new chance and is tried at once.
+	srv.status = http.StatusOK
+	srv.body = "JPEG"
+	if !s.CacheImageFromURL(1, "https://cdn.example/1.jpg") || !s.CacheImage(1) {
+		t.Fatal("image not repaired by the store URL")
+	}
+
+	s.retryAt[2] = time.Now().Add(-time.Second)
+	if !s.CacheImage(2) {
+		t.Fatal("no new attempt after the delay")
+	}
+}
+
+// Browsers keep an image for a day, so a half-written one must never be visible.
+func TestCacheImageAppearsOnlyWhenComplete(t *testing.T) {
+	const appID = 730
+	var s *ImageCacheService
+	s = &ImageCacheService{baseDir: t.TempDir(), httpClient: stubClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("HALF"))
+		w.(http.Flusher).Flush()
+		time.Sleep(50 * time.Millisecond)
+		if s.HasImage(appID) {
+			t.Error("image visible during the download")
+		}
+	}))}
+
+	if s.CacheImage(appID) || s.HasImage(appID) {
+		t.Fatal("truncated download was cached")
+	}
+	if left, _ := os.ReadDir(s.baseDir); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
 	}
 }
 

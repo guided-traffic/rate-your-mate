@@ -43,6 +43,9 @@ export interface GamesResponse {
   sync_status?: SyncStatus;
 }
 
+/** The part of the games list that is kept in the browser for the next visit. */
+export type StoredGames = Pick<GamesResponse, 'pinned_games' | 'highlighted_app_ids' | 'player_highlight'>;
+
 export interface RefreshMyGamesResponse {
   message: string;
   game_count: number;

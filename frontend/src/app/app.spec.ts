@@ -95,7 +95,8 @@ describe('App', () => {
       expect(el.querySelector('.stub-header')).not.toBeNull();
       expect(ws.connect).not.toHaveBeenCalled();
       expect(markInitialLoadComplete).not.toHaveBeenCalled();
-      expect(el.querySelector('app-loading-overlay .overlay')!.classList).not.toContain('hidden');
+      // The page is usable meanwhile: nothing covers it.
+      expect(el.querySelector('app-loading-overlay .overlay')!.classList).toContain('hidden');
 
       user.set(makeCurrentUser());
       isLoading.set(false);
@@ -103,7 +104,6 @@ describe('App', () => {
 
       expect(ws.connect).toHaveBeenCalled();
       expect(markInitialLoadComplete).toHaveBeenCalled();
-      expect(el.querySelector('app-loading-overlay .overlay')!.classList).toContain('hidden');
     });
 
     it('completes the initial load without connecting when loading the user failed', () => {

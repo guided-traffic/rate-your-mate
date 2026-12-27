@@ -58,9 +58,20 @@ type syncProgress struct {
 
 // gamesCache caches the full response to avoid rebuilding it constantly
 type gamesCache struct {
+	buildMu   sync.Mutex // held while the response is built, so that it is built once
 	mu        sync.RWMutex
 	games     *models.GamesResponse
 	expiresAt time.Time
+}
+
+// get returns the cached response, or nil if there is none or it has expired.
+func (c *gamesCache) get() *models.GamesResponse {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.games == nil || !time.Now().Before(c.expiresAt) {
+		return nil
+	}
+	return c.games
 }
 
 // rateLimiter tracks rate limit status
@@ -965,13 +976,17 @@ func (s *GameService) setSyncProgress(isSyncing bool, phase, current string, pro
 // This is fast and returns immediately
 func (s *GameService) GetMultiplayerGamesCached() (*models.GamesResponse, bool, error) {
 	// Check in-memory cache first
-	s.cache.mu.RLock()
-	if s.cache.games != nil && time.Now().Before(s.cache.expiresAt) {
-		cached := s.cache.games
-		s.cache.mu.RUnlock()
+	if cached := s.cache.get(); cached != nil {
 		return cached, false, nil // false = no sync needed
 	}
-	s.cache.mu.RUnlock()
+
+	// Several clients can find the cache empty at once, for example all of them
+	// after a sync. One builds the response, the others take its result.
+	s.cache.buildMu.Lock()
+	defer s.cache.buildMu.Unlock()
+	if cached := s.cache.get(); cached != nil {
+		return cached, false, nil
+	}
 
 	// Try to build response from DB cache only (no Steam API calls)
 	games, needsSync, err := s.buildGamesFromCache()
@@ -999,10 +1014,21 @@ func (s *GameService) buildGamesFromCache() (*models.GamesResponse, bool, error)
 		return nil, false, fmt.Errorf("failed to get game owners: %w", err)
 	}
 
+	// Load the game details in one query. A LAN party owns thousands of games,
+	// and one query per game takes seconds.
+	cachedGames, err := s.gameCacheRepo.GetAll()
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to get cached games: %w", err)
+	}
+	cacheByID := make(map[int]*repository.GameCache, len(cachedGames))
+	for i := range cachedGames {
+		cacheByID[cachedGames[i].AppID] = &cachedGames[i]
+	}
+
 	// If no game owners in DB, we need a sync
 	if len(ownersMap) == 0 {
 		log.Printf("[GameSync] No game owners in DB, loading pinned games only")
-		pinnedGames := s.loadPinnedGamesFromCache(&needsSync)
+		pinnedGames := s.loadPinnedGamesFromCache(cacheByID, &needsSync)
 		// Enrich pinned games with custom metadata
 		s.enrichGamesWithMetadata(pinnedGames)
 		needsSync = true // Trigger sync to populate game owners
@@ -1018,9 +1044,8 @@ func (s *GameService) buildGamesFromCache() (*models.GamesResponse, bool, error)
 	gameMap := make(map[int]*models.Game)
 
 	for appID, owners := range ownersMap {
-		// Try to load game details from DB cache
-		cached, err := s.gameCacheRepo.GetByAppID(appID)
-		if err != nil || cached == nil {
+		cached := cacheByID[appID]
+		if cached == nil {
 			// Game not in cache - skip for now, will be fetched during sync
 			needsSync = true
 			continue
@@ -1105,9 +1130,8 @@ func (s *GameService) buildGamesFromCache() (*models.GamesResponse, bool, error)
 			}
 		}
 		if !found {
-			// Try to load from cache first
-			cached, err := s.gameCacheRepo.GetByAppID(pinnedID)
-			if err == nil && cached != nil && !cached.FetchFailed {
+			cached := cacheByID[pinnedID]
+			if cached != nil && !cached.FetchFailed {
 				game := models.Game{
 					AppID:           pinnedID,
 					Name:            cached.Name,
@@ -1156,14 +1180,14 @@ func (s *GameService) buildGamesFromCache() (*models.GamesResponse, bool, error)
 	}, needsSync, nil
 }
 
-// loadPinnedGamesFromCache loads pinned games from DB cache
-func (s *GameService) loadPinnedGamesFromCache(needsSync *bool) []models.Game {
+// loadPinnedGamesFromCache builds the pinned games from the DB cache entries
+func (s *GameService) loadPinnedGamesFromCache(cacheByID map[int]*repository.GameCache, needsSync *bool) []models.Game {
 	pinnedGameIDs := s.cfg.PinnedGameIDs
 	var pinnedGames []models.Game
 
 	for _, pinnedID := range pinnedGameIDs {
-		cached, err := s.gameCacheRepo.GetByAppID(pinnedID)
-		if err == nil && cached != nil && !cached.FetchFailed {
+		cached := cacheByID[pinnedID]
+		if cached != nil && !cached.FetchFailed {
 			game := models.Game{
 				AppID:           pinnedID,
 				Name:            cached.Name,
@@ -1439,6 +1463,11 @@ func (s *GameService) fetchGameCategoriesWithProgress(games []*models.Game, prog
 		game.DiscountPercent = storeData.DiscountPercent
 		game.PriceFormatted = storeData.PriceFormatted
 		game.ReviewScore = storeData.ReviewScore
+
+		// Newer games have no image under the old CDN path, only under this URL
+		if storeData.HeaderImageURL != "" && s.imageCacheService != nil {
+			s.imageCacheService.CacheImageFromURLAsync(game.AppID, storeData.HeaderImageURL)
+		}
 
 		// Save to DB cache
 		priceInfo := &repository.GamePriceInfo{

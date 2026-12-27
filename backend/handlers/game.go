@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -20,6 +21,9 @@ import (
 const (
 	// Cooldown period for refreshing user games
 	userGamesRefreshCooldown = 5 * time.Minute
+
+	// How long browsers keep a game image
+	gameImageMaxAge = 24 * time.Hour
 )
 
 // GameHandler handles game-related HTTP requests
@@ -280,15 +284,22 @@ func (h *GameHandler) ServeGameImage(c *gin.Context) {
 	// If not cached, try to cache it now
 	if !h.imageCacheService.HasImage(appID) {
 		if !h.imageCacheService.CacheImage(appID) {
-			// Redirect to Steam CDN as fallback
+			// Redirect to Steam CDN as fallback. Kept only until the next
+			// download attempt, so that a repaired image shows up.
+			c.Header("Cache-Control", maxAge(services.ImageRetryDelay))
 			c.Redirect(http.StatusTemporaryRedirect, h.imageCacheService.GetSteamImageURL(appID))
 			return
 		}
 	}
 
 	// Serve the cached image
-	c.Header("Cache-Control", "public, max-age=86400") // Cache for 24 hours
+	c.Header("Cache-Control", maxAge(gameImageMaxAge))
 	c.File(filepath.Clean(imagePath))
+}
+
+// maxAge returns the Cache-Control value that lets browsers keep a response for d.
+func maxAge(d time.Duration) string {
+	return fmt.Sprintf("public, max-age=%d", int(d.Seconds()))
 }
 
 // RefreshMyGames refreshes the current user's game library from Steam

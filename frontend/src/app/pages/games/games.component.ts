@@ -7,7 +7,7 @@ import { AuthService } from '../../services/auth.service';
 import { WebSocketService } from '../../services/websocket.service';
 import { NotificationService } from '../../services/notification.service';
 import { SparkBorderComponent } from '../../components/spark-border/spark-border.component';
-import { Game, PlayerHighlight, SyncStatus } from '../../models/game.model';
+import { Game, GamesResponse, PlayerHighlight, StoredGames } from '../../models/game.model';
 import { User } from '../../models/user.model';
 import { Subscription } from 'rxjs';
 
@@ -16,7 +16,7 @@ import { Subscription } from 'rxjs';
   standalone: true,
   imports: [CommonModule, SparkBorderComponent],
   template: `
-    <div class="games-page fade-in">
+    <div class="games-page">
       <div class="page-header">
         <h1>
           <span class="page-icon">🎮</span>
@@ -74,6 +74,86 @@ import { Subscription } from 'rxjs';
         </div>
       }
 
+      <!-- Pinned Games Section: does not wait for the other games -->
+      @if (pinnedGames().length > 0) {
+        <section class="games-section pinned-section">
+          <h2>
+            <span class="section-icon">📌</span>
+            Pinned Games
+            <span class="count">{{ pinnedGames().length }}</span>
+          </h2>
+          <div class="games-grid">
+            @for (game of pinnedGames(); track game.app_id) {
+              <div class="game-slot">
+                <div class="game-card pinned" [class.highlighted]="isHighlighted(game.app_id)" (click)="openSteamStore(game.app_id)">
+                  <div class="game-image">
+                    <img [loading]="$index < eagerImages ? 'eager' : 'lazy'" [src]="game.header_image_url" [alt]="game.name" />
+                    <ng-container *ngTemplateOutlet="highlightToggle; context: { $implicit: game }" />
+                  </div>
+                  <ng-container *ngTemplateOutlet="playerBand; context: { $implicit: game }" />
+                  <div class="game-info">
+                    <div class="game-title-row">
+                      <div class="title-with-players">
+                        <h3>{{ game.name }}</h3>
+                        @if (game.max_players && game.max_players > 0) {
+                          <span class="max-players">max. {{ game.max_players }} Spieler</span>
+                        }
+                      </div>
+                      <div class="price-review-column">
+                        @if (game.price_formatted) {
+                          <div class="price-badge" [class.free]="game.is_free" [class.discount]="game.discount_percent > 0">
+                            @if (game.discount_percent > 0) {
+                              <span class="discount-tag">-{{ game.discount_percent }}%</span>
+                            }
+                            @if (getPriceTier(game.price_cents, game.is_free)) {
+                              <span class="price-tier">{{ getPriceTier(game.price_cents, game.is_free) }}</span>
+                            }
+                            <span class="price">{{ game.price_formatted }}</span>
+                          </div>
+                        }
+                        @if (game.review_score >= 0) {
+                          <div class="review-score" [class.positive]="game.review_score >= 85" [class.mixed]="game.review_score >= 70 && game.review_score < 85" [class.negative]="game.review_score < 70">
+                            <span class="thumb">👍</span>
+                            <span class="score">{{ game.review_score }}%</span>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                    <div class="game-meta">
+                      @if (game.owner_count > 0) {
+                        <div class="owners has-tooltip">
+                          <span class="owner-icon">👥</span>
+                          <span>{{ game.owner_count }} {{ game.owner_count === 1 ? 'Besitzer' : 'Besitzer' }}</span>
+                          <div class="owner-tooltip">
+                            <div class="tooltip-title">Besitzer:</div>
+                            @for (ownerName of getOwnerNameList(game.owners); track ownerName) {
+                              <div class="tooltip-owner">{{ ownerName }}</div>
+                            }
+                          </div>
+                        </div>
+                      } @else {
+                        <div class="owners no-owners">
+                          <span class="owner-icon">👤</span>
+                          <span>Kein Teilnehmer besitzt dieses Spiel</span>
+                        </div>
+                      }
+                      <div class="categories">
+                        @for (cat of getMultiplayerCategories(game.categories); track cat) {
+                          <span class="category-tag">{{ cat }}</span>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                @if (isHighlighted(game.app_id)) {
+                  <app-spark-border />
+                }
+              </div>
+            }
+          </div>
+        </section>
+      }
+
       @if (loading()) {
         <div class="loading">
           <div class="spinner"></div>
@@ -86,86 +166,6 @@ import { Subscription } from 'rxjs';
           <button (click)="loadGames()">Erneut versuchen</button>
         </div>
       } @else {
-        <!-- Pinned Games Section -->
-        @if (pinnedGames().length > 0) {
-          <section class="games-section pinned-section">
-            <h2>
-              <span class="section-icon">📌</span>
-              Pinned Games
-              <span class="count">{{ pinnedGames().length }}</span>
-            </h2>
-            <div class="games-grid">
-              @for (game of pinnedGames(); track game.app_id) {
-                <div class="game-slot">
-                  <div class="game-card pinned" [class.highlighted]="isHighlighted(game.app_id)" (click)="openSteamStore(game.app_id)">
-                    <div class="game-image">
-                      <img [src]="game.header_image_url" [alt]="game.name" loading="lazy" />
-                      <ng-container *ngTemplateOutlet="highlightToggle; context: { $implicit: game }" />
-                    </div>
-                    <ng-container *ngTemplateOutlet="playerBand; context: { $implicit: game }" />
-                    <div class="game-info">
-                      <div class="game-title-row">
-                        <div class="title-with-players">
-                          <h3>{{ game.name }}</h3>
-                          @if (game.max_players && game.max_players > 0) {
-                            <span class="max-players">max. {{ game.max_players }} Spieler</span>
-                          }
-                        </div>
-                        <div class="price-review-column">
-                          @if (game.price_formatted) {
-                            <div class="price-badge" [class.free]="game.is_free" [class.discount]="game.discount_percent > 0">
-                              @if (game.discount_percent > 0) {
-                                <span class="discount-tag">-{{ game.discount_percent }}%</span>
-                              }
-                              @if (getPriceTier(game.price_cents, game.is_free)) {
-                                <span class="price-tier">{{ getPriceTier(game.price_cents, game.is_free) }}</span>
-                              }
-                              <span class="price">{{ game.price_formatted }}</span>
-                            </div>
-                          }
-                          @if (game.review_score >= 0) {
-                            <div class="review-score" [class.positive]="game.review_score >= 85" [class.mixed]="game.review_score >= 70 && game.review_score < 85" [class.negative]="game.review_score < 70">
-                              <span class="thumb">👍</span>
-                              <span class="score">{{ game.review_score }}%</span>
-                            </div>
-                          }
-                        </div>
-                      </div>
-                      <div class="game-meta">
-                        @if (game.owner_count > 0) {
-                          <div class="owners has-tooltip">
-                            <span class="owner-icon">👥</span>
-                            <span>{{ game.owner_count }} {{ game.owner_count === 1 ? 'Besitzer' : 'Besitzer' }}</span>
-                            <div class="owner-tooltip">
-                              <div class="tooltip-title">Besitzer:</div>
-                              @for (ownerName of getOwnerNameList(game.owners); track ownerName) {
-                                <div class="tooltip-owner">{{ ownerName }}</div>
-                              }
-                            </div>
-                          </div>
-                        } @else {
-                          <div class="owners no-owners">
-                            <span class="owner-icon">👤</span>
-                            <span>Kein Teilnehmer besitzt dieses Spiel</span>
-                          </div>
-                        }
-                        <div class="categories">
-                          @for (cat of getMultiplayerCategories(game.categories); track cat) {
-                            <span class="category-tag">{{ cat }}</span>
-                          }
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  @if (isHighlighted(game.app_id)) {
-                    <app-spark-border />
-                  }
-                </div>
-              }
-            </div>
-          </section>
-        }
-
         <!-- All Games Section -->
         <section class="games-section">
           <h2>
@@ -284,12 +284,21 @@ import { Subscription } from 'rxjs';
       overflow-x: clip; // sparks of a card at the edge must not add a scrollbar
     }
 
+    // Floats above the page: a sync starts and ends while the games are already
+    // on screen, and must not push them down and up again.
     .sync-banner {
-      background: linear-gradient(135deg, rgba($accent-primary, 0.15) 0%, rgba($accent-primary, 0.05) 100%);
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: 24px;
+      z-index: 90;
+      max-width: 480px;
+      margin: 0 auto;
+      background: linear-gradient(135deg, rgba($accent-primary, 0.15) 0%, rgba($accent-primary, 0.05) 100%), $bg-secondary;
       border: 1px solid rgba($accent-primary, 0.3);
       border-radius: 12px;
       padding: 16px 20px;
-      margin-bottom: 24px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
       animation: fadeIn 0.3s ease;
     }
 
@@ -492,6 +501,7 @@ import { Subscription } from 'rxjs';
     }
 
     .loading {
+      min-height: 100vh; // footer and scroll bar do not jump when the games replace it
       text-align: center;
       padding: 60px 20px;
 
@@ -973,6 +983,7 @@ import { Subscription } from 'rxjs';
       }
 
       .sync-banner {
+        bottom: 96px; // above the chat button
         padding: 12px 16px;
 
         .sync-content {
@@ -996,6 +1007,10 @@ export class GamesComponent implements OnInit, OnDestroy {
   private notifications = inject(NotificationService);
 
   private subscriptions: Subscription[] = [];
+
+  // Images on the first screen: cached ones appear together with their cards
+  // instead of a frame later. index.html requests the same number up front.
+  protected readonly eagerImages = 9;
 
   loading = signal(true);
   invalidating = signal(false);
@@ -1031,12 +1046,19 @@ export class GamesComponent implements OnInit, OnDestroy {
   isAdmin = computed(() => this.authService.user()?.is_admin ?? false);
 
   // Map of steamId -> username for displaying owner names
-  private userMap = new Map<string, string>();
+  private userMap = computed(() => new Map(this.users().map(u => [u.steam_id, u.username])));
+
+  // The latest "all games" list, also while it is not on screen yet
+  private otherGames: Game[] = [];
 
   ngOnInit() {
-    this.loadUsers();
-    this.loadGames();
+    const stored = this.gameService.getStoredGames();
+    if (stored) {
+      this.showPinnedGames(stored);
+    }
     this.setupWebSocketListeners();
+    this.loadGames();
+    this.loadUsers();
   }
 
   ngOnDestroy() {
@@ -1081,7 +1103,6 @@ export class GamesComponent implements OnInit, OnDestroy {
     this.userService.getAll().subscribe({
       next: (users) => {
         this.users.set(users);
-        users.forEach(u => this.userMap.set(u.steam_id, u.username));
       },
       error: (err) => console.error('Failed to load users', err)
     });
@@ -1111,11 +1132,7 @@ export class GamesComponent implements OnInit, OnDestroy {
 
     this.gameService.getMultiplayerGames().subscribe({
       next: (response) => {
-        this.pinnedGames.set(response.pinned_games || []);
-        this.allGames.set(response.all_games || []);
-        this.applyHighlights(response.highlighted_app_ids);
-        this.applyPlayerHighlight(response.player_highlight);
-        this.loading.set(false);
+        this.showGames(response);
 
         // Check sync status and trigger background sync if needed
         if (response.sync_status) {
@@ -1139,14 +1156,39 @@ export class GamesComponent implements OnInit, OnDestroy {
     });
   }
 
+  private showPinnedGames(games: StoredGames) {
+    this.pinnedGames.set(games.pinned_games || []);
+    this.applyHighlights(games.highlighted_app_ids);
+    this.applyPlayerHighlight(games.player_highlight);
+  }
+
+  private showGames(response: GamesResponse) {
+    this.showPinnedGames(response);
+    this.otherGames = response.all_games || [];
+    const showOthers = () => {
+      this.allGames.set(this.otherGames);
+      this.loading.set(false);
+    };
+    // Rendering hundreds of further cards takes longer than everything before
+    // it, so the pinned games get their own paint first. After that, updates
+    // go straight in.
+    if (this.pinnedGames().length > 0 && this.allGames().length === 0) {
+      this.afterPaint(showOthers);
+    } else {
+      showOthers();
+    }
+  }
+
+  // The first frame paints what has just been set, the second one follows it
+  protected afterPaint(callback: () => void) {
+    requestAnimationFrame(() => requestAnimationFrame(callback));
+  }
+
   // Load games without showing loading spinner (used after sync complete)
   private loadGamesQuietly() {
     this.gameService.getMultiplayerGames().subscribe({
       next: (response) => {
-        this.pinnedGames.set(response.pinned_games || []);
-        this.allGames.set(response.all_games || []);
-        this.applyHighlights(response.highlighted_app_ids);
-        this.applyPlayerHighlight(response.player_highlight);
+        this.showGames(response);
       },
       error: (err) => console.error('Failed to reload games after sync', err)
     });
@@ -1172,9 +1214,7 @@ export class GamesComponent implements OnInit, OnDestroy {
 
     this.gameService.refreshGames().subscribe({
       next: (response) => {
-        this.pinnedGames.set(response.pinned_games || []);
-        this.allGames.set(response.all_games || []);
-        this.loading.set(false);
+        this.showGames(response);
       },
       error: (err) => {
         console.error('Failed to refresh games', err);
@@ -1187,13 +1227,13 @@ export class GamesComponent implements OnInit, OnDestroy {
   getOwnerNames(owners: string[]): string {
     if (!owners || owners.length === 0) return 'Keine Besitzer';
     return owners
-      .map(steamId => this.userMap.get(steamId) || steamId)
+      .map(steamId => this.userMap().get(steamId) || steamId)
       .join(', ');
   }
 
   getOwnerNameList(owners: string[]): string[] {
     if (!owners || owners.length === 0) return [];
-    return owners.map(steamId => this.userMap.get(steamId) || steamId);
+    return owners.map(steamId => this.userMap().get(steamId) || steamId);
   }
 
   getMultiplayerCategories(categories: string[]): string[] {

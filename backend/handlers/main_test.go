@@ -195,7 +195,7 @@ func buildRouter(env *testEnv) *gin.Engine {
 	api.GET("/ws", wsHandler.HandleConnection)
 
 	protected := api.Group("")
-	protected.Use(middleware.AuthMiddleware(env.authH.GetJWTService(), env.users))
+	protected.Use(middleware.Gzip(), middleware.AuthMiddleware(env.authH.GetJWTService(), env.users))
 	protected.GET("/auth/me", env.authH.Me)
 	protected.GET("/ws/status", wsHandler.GetStatus)
 	protected.GET("/users", userHandler.GetAll)

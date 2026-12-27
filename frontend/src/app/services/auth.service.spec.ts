@@ -3,7 +3,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AuthService } from './auth.service';
-import { API, TOKEN_KEY, jwtExpiringIn, makeCurrentUser, makeJwt } from '../../testing/fixtures';
+import { readStoredGames, storeGames } from './games-store';
+import { API, TOKEN_KEY, jwtExpiringIn, makeCurrentUser, makeGame, makeJwt } from '../../testing/fixtures';
 
 describe('AuthService', () => {
   let http: HttpTestingController;
@@ -149,6 +150,24 @@ describe('AuthService', () => {
     expect(auth.user()?.id).toBe(1);
   });
 
+  it.each([
+    ['a late user', {}, 200],
+    ['a late 401', { error: 'expired' }, 401],
+  ])('%s of the previous session does not touch a new login', (_, body, status) => {
+    localStorage.setItem(TOKEN_KEY, jwtExpiringIn(3600, { uid: 9 }));
+    const auth = setup();
+    const previous = http.expectOne(`${API}/auth/me`);
+    const token = jwtExpiringIn(3600);
+    auth.handleCallback(token);
+    http.expectOne(`${API}/auth/me`).flush({ user: makeCurrentUser() });
+
+    previous.flush(status === 200 ? { user: makeCurrentUser({ id: 9 }) } : body, { status, statusText: 'x' });
+
+    expect(auth.user()?.id).toBe(1);
+    expect(localStorage.getItem(TOKEN_KEY)).toBe(token);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   describe('logout', () => {
     function loggedIn(): AuthService {
       localStorage.setItem(TOKEN_KEY, jwtExpiringIn(3600));
@@ -173,6 +192,18 @@ describe('AuthService', () => {
       expect(auth.isAuthenticated()).toBe(false);
       expect(auth.user()).toBeNull();
       expect(navigate).toHaveBeenCalledWith(['/login']);
+    });
+
+    it('removes the stored games', () => {
+      const auth = loggedIn();
+      const token = localStorage.getItem(TOKEN_KEY)!;
+      storeGames(token, { pinned_games: [makeGame()] });
+
+      auth.logout();
+      http.expectOne(`${API}/auth/logout`).flush({});
+
+      expect(readStoredGames(token)).toBeNull();
+      expect(localStorage).toHaveLength(0);
     });
 
     it('clears local state even if the logout request fails', () => {

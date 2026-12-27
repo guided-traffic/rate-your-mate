@@ -1,6 +1,10 @@
 import { Injectable } from '@angular/core';
 
-export type SoundType = 'new-credit' | 'good-review' | 'bad-review' | 'review-given' | 'new-king';
+const SOUNDS = ['new-credit', 'good-review', 'bad-review', 'review-given', 'new-king'] as const;
+export type SoundType = (typeof SOUNDS)[number];
+
+/** When all sounds are fetched ahead of use; one needed earlier is fetched on demand. */
+export const PRELOAD_DELAY_MS = 5000;
 
 @Injectable({
   providedIn: 'root'
@@ -10,18 +14,18 @@ export class SoundService {
   private soundEnabled = true;
 
   constructor() {
-    // Preload sounds
-    this.preloadSound('new-credit');
-    this.preloadSound('good-review');
-    this.preloadSound('bad-review');
-    this.preloadSound('review-given');
-    this.preloadSound('new-king');
+    // The sounds are 240 KB that would compete with the first page for the line
+    setTimeout(() => SOUNDS.forEach(type => this.getAudio(type)), PRELOAD_DELAY_MS);
   }
 
-  private preloadSound(type: SoundType): void {
-    const audio = new Audio(`/sounds/${type}.mp3`);
-    audio.preload = 'auto';
-    this.audioCache.set(type, audio);
+  private getAudio(type: SoundType): HTMLAudioElement {
+    let audio = this.audioCache.get(type);
+    if (!audio) {
+      audio = new Audio(`/sounds/${type}.mp3`);
+      audio.preload = 'auto';
+      this.audioCache.set(type, audio);
+    }
+    return audio;
   }
 
   play(type: SoundType): void {
@@ -30,15 +34,12 @@ export class SoundService {
     }
 
     // Clone the audio element to allow overlapping sounds
-    const cachedAudio = this.audioCache.get(type);
-    if (cachedAudio) {
-      const audio = cachedAudio.cloneNode() as HTMLAudioElement;
-      audio.volume = 0.5;
-      audio.play().catch(err => {
-        // Browser may block autoplay, that's okay
-        console.warn('Sound playback blocked:', err);
-      });
-    }
+    const audio = this.getAudio(type).cloneNode() as HTMLAudioElement;
+    audio.volume = 0.5;
+    audio.play().catch(err => {
+      // Browser may block autoplay, that's okay
+      console.warn('Sound playback blocked:', err);
+    });
   }
 
   playNewCredit(): void {

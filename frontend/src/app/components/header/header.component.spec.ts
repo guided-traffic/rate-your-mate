@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter, Router } from '@angular/router';
 import { HeaderComponent } from './header.component';
 import { NotificationService } from '../../services/notification.service';
+import { AuthService } from '../../services/auth.service';
 import { SoundService } from '../../services/sound.service';
 import { WebSocketService } from '../../services/websocket.service';
 import { PlayerRanking } from '../../services/ranking.service';
@@ -77,6 +78,18 @@ describe('HeaderComponent', () => {
     fixture?.destroy();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('shows neither credits nor a default avatar before the user is loaded', () => {
+    setup();
+    TestBed.inject(AuthService).removeToken();
+    localStorage.setItem(TOKEN_KEY, jwtExpiringIn(3600));
+    TestBed.inject(AuthService).setToken(localStorage.getItem(TOKEN_KEY)!);
+    fixture.detectChanges();
+
+    expect(el.querySelector('.nav')).not.toBeNull();
+    expect(el.querySelector('.credits-bar-container')).toBeNull();
+    expect(el.querySelector('img')).toBeNull();
   });
 
   describe('credit bar', () => {

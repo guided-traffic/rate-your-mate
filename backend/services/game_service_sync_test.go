@@ -491,6 +491,36 @@ func TestGetMultiplayerGamesCachedKeepsResponseInMemory(t *testing.T) {
 	}
 }
 
+// All clients reload at once after a sync; the response is built only once.
+func TestGetMultiplayerGamesCachedBuildsOnce(t *testing.T) {
+	f := newGameFixture(t, nil)
+	f.cached(t, 730, "Counter-Strike 2", "Multi-player")
+	f.own(t, "a", 730)
+
+	results := make([]*models.GamesResponse, 20)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() { results[i], _, _ = f.svc.GetMultiplayerGamesCached() })
+	}
+	wg.Wait()
+	for _, got := range results {
+		if got == nil || got != results[0] {
+			t.Fatal("response was built more than once")
+		}
+	}
+}
+
+func TestBuildGamesFromCacheReportsDatabaseErrors(t *testing.T) {
+	f := newGameFixture(t, nil)
+	f.own(t, "a", 730)
+	if _, err := database.DB.Exec(`DROP TABLE game_cache`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.GetMultiplayerGamesCached(); err == nil {
+		t.Fatal("a database error was served, and cached, as an empty list")
+	}
+}
+
 type syncEvent struct {
 	phase            string
 	processed, total int
@@ -580,6 +610,34 @@ func TestRegisterUserGamesSyncsNewLibrary(t *testing.T) {
 	}
 	if n, _ := f.cache.CountGamesNeedingSync(gameCacheMaxAge, failedFetchRetryDelay); n != 0 {
 		t.Fatalf("%d games still need sync", n)
+	}
+}
+
+// Newer games have their image only under the URL the store returns.
+func TestSyncCachesImageFromStoreURL(t *testing.T) {
+	f := newGameFixture(t, nil)
+	f.stub.details[730] = `{"name":"Counter-Strike 2","header_image":"https://shared.example/730/hash/header.jpg","categories":[{"description":"Multi-player"}]}`
+	srv := &imageServer{status: http.StatusOK, body: "JPEG"}
+	images := newImageCache(t, srv)
+	f.svc.imageCacheService = images
+	if err := f.cache.InsertIfNotExists(730, "cs"); err != nil {
+		t.Fatal(err)
+	}
+	cb, wait := collectSync(t)
+
+	f.svc.TriggerSyncIfNeeded(cb)
+	wait()
+	waitIdle(t, f.svc)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for !images.HasImage(730) {
+		if time.Now().After(deadline) {
+			t.Fatal("image not cached by the sync")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got, _ := srv.last.Load().(string); got != "shared.example/730/hash/header.jpg" {
+		t.Fatalf("downloaded from %s", got)
 	}
 }
 

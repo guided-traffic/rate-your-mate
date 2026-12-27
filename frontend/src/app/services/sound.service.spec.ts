@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { SoundService } from './sound.service';
+import { PRELOAD_DELAY_MS, SoundService } from './sound.service';
 
 class FakeAudio {
   static created: FakeAudio[] = [];
@@ -25,15 +25,20 @@ describe('SoundService', () => {
     FakeAudio.created = [];
     FakeAudio.playResult = () => Promise.resolve();
     vi.stubGlobal('Audio', FakeAudio);
+    vi.useFakeTimers();
     service = TestBed.inject(SoundService);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('preloads every sound from /sounds/<type>.mp3', () => {
+  it('leaves the line to the first page and preloads every sound from /sounds/<type>.mp3 later', () => {
+    vi.advanceTimersByTime(PRELOAD_DELAY_MS - 1);
+    expect(FakeAudio.created).toHaveLength(0);
+    vi.advanceTimersByTime(1);
     expect(FakeAudio.created.map(a => [a.src, a.preload])).toEqual([
       ['/sounds/new-credit.mp3', 'auto'],
       ['/sounds/good-review.mp3', 'auto'],
@@ -50,6 +55,7 @@ describe('SoundService', () => {
     ['playReviewGiven', '/sounds/review-given.mp3'],
     ['playNewKing', '/sounds/new-king.mp3'],
   ] as const)('%s plays a fresh clone of %s at half volume', (method, src) => {
+    vi.advanceTimersByTime(PRELOAD_DELAY_MS);
     const preloaded = FakeAudio.created.length;
 
     service[method]();
@@ -63,7 +69,20 @@ describe('SoundService', () => {
     expect(FakeAudio.created.slice(0, preloaded).every(a => a.play.mock.calls.length === 0)).toBe(true);
   });
 
+  it('plays a sound that is needed before the preload', () => {
+    service.playNewKing();
+
+    const [cached, clone] = FakeAudio.created;
+    expect(clone.src).toBe('/sounds/new-king.mp3');
+    expect(clone.play).toHaveBeenCalledTimes(1);
+    expect(cached.play).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(PRELOAD_DELAY_MS); // the other four; this one is there already
+    expect(FakeAudio.created).toHaveLength(6);
+  });
+
   it('plays nothing while sound is disabled and resumes when re-enabled', () => {
+    vi.advanceTimersByTime(PRELOAD_DELAY_MS);
     const preloaded = FakeAudio.created.length;
 
     service.setSoundEnabled(false);

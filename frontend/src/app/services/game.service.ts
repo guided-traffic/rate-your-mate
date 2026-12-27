@@ -1,10 +1,20 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, map } from 'rxjs';
+import { Observable, from, map, of, switchMap, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { GamesResponse, Game, SyncStatus, RefreshMyGamesResponse } from '../models/game.model';
+import { GamesResponse, Game, StoredGames, SyncStatus, RefreshMyGamesResponse } from '../models/game.model';
 import { GamesHighlightPayload } from '../models/websocket.model';
 import { AdminPasswordService } from '../pages/admin/admin-password.service';
+import { readStoredGames, storeGames } from './games-store';
+
+const TOKEN_KEY = 'lan_party_token';
+
+declare global {
+  interface Window {
+    /** The games request index.html sends while the app is still loading; null if it failed. */
+    earlyGames?: { token: string; response: Promise<GamesResponse | null> };
+  }
+}
 
 @Injectable({
   providedIn: 'root'
@@ -19,9 +29,31 @@ export class GameService {
   }
 
   getMultiplayerGames(): Observable<GamesResponse> {
-    return this.http.get<GamesResponse>(`${environment.apiUrl}/games`).pipe(
-      map(response => this.resolveImageUrls(response))
+    const token = localStorage.getItem(TOKEN_KEY);
+    return this.requestGames(token).pipe(
+      map(response => this.resolveImageUrls(response)),
+      tap(response => {
+        // The user may have logged out while the request was running
+        if (token && token === localStorage.getItem(TOKEN_KEY)) {
+          storeGames(token, response);
+        }
+      })
     );
+  }
+
+  /** The pinned games of this login's last visit, or null. */
+  getStoredGames(): StoredGames | null {
+    return readStoredGames(localStorage.getItem(TOKEN_KEY));
+  }
+
+  private requestGames(token: string | null): Observable<GamesResponse> {
+    const request = this.http.get<GamesResponse>(`${environment.apiUrl}/games`);
+    const early = window.earlyGames;
+    window.earlyGames = undefined; // answers the first call only, later ones want fresh data
+    if (!early || early.token !== token) {
+      return request;
+    }
+    return from(early.response).pipe(switchMap(response => response ? of(response) : request));
   }
 
   refreshGames(): Observable<GamesResponse> {

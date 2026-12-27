@@ -7,18 +7,26 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
 const (
 	gameImagesDir = "data/game_images"
 	steamCDNURL   = "https://steamcdn-a.akamaihd.net/steam/apps"
+
+	// ImageRetryDelay is how long a failed image download is not repeated.
+	// Without it every request for the image would wait for Steam again.
+	ImageRetryDelay = 10 * time.Minute
 )
 
 // ImageCacheService handles caching of game images locally
 type ImageCacheService struct {
 	httpClient *http.Client
 	baseDir    string
+
+	mu      sync.Mutex
+	retryAt map[int]time.Time // app ID -> earliest next download after a failure
 }
 
 // NewImageCacheService creates a new image cache service
@@ -66,53 +74,19 @@ func (s *ImageCacheService) GetSteamImageURL(appID int) string {
 	return fmt.Sprintf("%s/%d/header.jpg", steamCDNURL, appID)
 }
 
-// CacheImage downloads and caches a game's header image
-// Returns true if the image was successfully cached, false otherwise
+// CacheImage downloads and caches a game's header image from the CDN path that
+// follows from the app ID. After a failure it is not tried again for
+// ImageRetryDelay. Returns true if the image is cached.
 func (s *ImageCacheService) CacheImage(appID int) bool {
-	// Skip if already cached
 	if s.HasImage(appID) {
 		return true
 	}
-
-	// Ensure directory exists
-	if err := s.ensureDir(); err != nil {
-		log.Printf("Failed to create image cache directory: %v", err)
+	if s.failedRecently(appID) {
 		return false
 	}
-
-	// Download from Steam CDN
-	imageURL := s.GetSteamImageURL(appID)
-	resp, err := s.httpClient.Get(imageURL)
-	if err != nil {
-		log.Printf("Failed to download image for game %d from %s: %v", appID, imageURL, err)
-		return false
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("Failed to download image for game %d from %s: HTTP %d", appID, imageURL, resp.StatusCode)
-		return false
-	}
-
-	// Create the local file
-	localPath := s.GetImagePath(appID)
-	file, err := os.Create(localPath)
-	if err != nil {
-		log.Printf("Failed to create image file for game %d: %v", appID, err)
-		return false
-	}
-	defer file.Close()
-
-	// Copy the image data
-	_, err = io.Copy(file, resp.Body)
-	if err != nil {
-		log.Printf("Failed to save image for game %d: %v", appID, err)
-		// Clean up partial file
-		os.Remove(localPath)
-		return false
-	}
-
-	return true
+	ok := s.download(appID, s.GetSteamImageURL(appID))
+	s.recordResult(appID, ok)
+	return ok
 }
 
 // CacheImageAsync downloads and caches a game's header image asynchronously
@@ -125,18 +99,18 @@ func (s *ImageCacheService) CacheImageAsync(appID int) {
 // CacheImageFromURL downloads and caches a game's header image from a specific URL
 // This is useful for newer Steam games that use the new CDN with hash-based URLs
 func (s *ImageCacheService) CacheImageFromURL(appID int, imageURL string) bool {
-	// Skip if already cached
-	if s.HasImage(appID) {
-		return true
-	}
+	return s.HasImage(appID) || s.download(appID, imageURL)
+}
 
-	// Ensure directory exists
+// download stores the image at imageURL as the cached image of a game. The
+// file appears under its final name only when it is complete: browsers keep
+// what they get for a day, so a half-written image must never be served.
+func (s *ImageCacheService) download(appID int, imageURL string) bool {
 	if err := s.ensureDir(); err != nil {
 		log.Printf("Failed to create image cache directory: %v", err)
 		return false
 	}
 
-	// Download from the provided URL
 	resp, err := s.httpClient.Get(imageURL)
 	if err != nil {
 		log.Printf("Failed to download image for game %d from %s: %v", appID, imageURL, err)
@@ -149,25 +123,43 @@ func (s *ImageCacheService) CacheImageFromURL(appID int, imageURL string) bool {
 		return false
 	}
 
-	// Create the local file
-	localPath := s.GetImagePath(appID)
-	file, err := os.Create(localPath)
+	file, err := os.CreateTemp(s.baseDir, fmt.Sprintf("%d-*.tmp", appID))
 	if err != nil {
 		log.Printf("Failed to create image file for game %d: %v", appID, err)
 		return false
 	}
-	defer file.Close()
-
-	// Copy the image data
 	_, err = io.Copy(file, resp.Body)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(file.Name(), s.GetImagePath(appID))
+	}
 	if err != nil {
 		log.Printf("Failed to save image for game %d: %v", appID, err)
-		// Clean up partial file
-		os.Remove(localPath)
+		os.Remove(file.Name())
 		return false
 	}
-
 	return true
+}
+
+func (s *ImageCacheService) failedRecently(appID int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Now().Before(s.retryAt[appID])
+}
+
+func (s *ImageCacheService) recordResult(appID int, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ok {
+		delete(s.retryAt, appID)
+		return
+	}
+	if s.retryAt == nil {
+		s.retryAt = make(map[int]time.Time)
+	}
+	s.retryAt[appID] = time.Now().Add(ImageRetryDelay)
 }
 
 // CacheImageFromURLAsync downloads and caches a game's header image from a specific URL asynchronously

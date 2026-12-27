@@ -69,6 +69,9 @@ func (r *GameCacheRepository) GetAll() ([]GameCache, error) {
 		}
 		games = append(games, game)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read game cache: %w", err)
+	}
 
 	return games, nil
 }

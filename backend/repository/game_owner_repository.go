@@ -132,6 +132,9 @@ func (r *GameOwnerRepository) GetAllOwnersGroupedByAppID() (map[int][]string, er
 		}
 		result[appID] = append(result[appID], steamID)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read owners: %w", err)
+	}
 
 	return result, nil
 }

@@ -17,6 +17,9 @@ RUN sed -i "s/__VERSION__/${BUILD_NUMBER}/g" src/environments/environment.prod.t
 
 RUN npm run build -- --configuration=production
 
+# Compress once here for gzip_static in nginx.conf
+RUN find dist/frontend/browser -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -9 -k {} +
+
 # Production stage
 FROM nginx:1.31.10-alpine-slim
 

@@ -1,6 +1,8 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './guards/auth.guard';
 import { adminGuard } from './guards/admin.guard';
+import { authCallbackGuard } from './guards/auth-callback.guard';
+import { GamesComponent } from './pages/games/games.component';
 
 export const routes: Routes = [
   {
@@ -14,7 +16,8 @@ export const routes: Routes = [
   },
   {
     path: 'auth/callback',
-    loadComponent: () => import('./pages/auth-callback/auth-callback.component').then(m => m.AuthCallbackComponent)
+    loadComponent: () => import('./pages/auth-callback/auth-callback.component').then(m => m.AuthCallbackComponent),
+    canActivate: [authCallbackGuard]
   },
   {
     path: 'rate',
@@ -37,8 +40,10 @@ export const routes: Routes = [
     canActivate: [authGuard]
   },
   {
+    // The start page is part of the main bundle: a separate chunk would only be
+    // requested after the main bundle has started, one round trip later.
     path: 'games',
-    loadComponent: () => import('./pages/games/games.component').then(m => m.GamesComponent),
+    component: GamesComponent,
     canActivate: [authGuard]
   },
   {

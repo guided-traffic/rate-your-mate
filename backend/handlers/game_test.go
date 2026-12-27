@@ -300,4 +300,39 @@ func TestServeGameImageFallsBackToCDN(t *testing.T) {
 	if strings.Contains(w.Body.String(), "data/") {
 		t.Fatalf("redirect body leaks local path: %s", w.Body)
 	}
+	// Shorter than for an image, so that a repaired one shows up the same day.
+	if cc := w.Header().Get("Cache-Control"); cc != "public, max-age=600" {
+		t.Fatalf("Cache-Control = %q", cc)
+	}
+}
+
+// Steam is asked once for a missing image, not again for every viewer.
+func TestServeGameImageDoesNotRepeatFailedDownloads(t *testing.T) {
+	e := newEnv(t)
+	cdn := stubCDN(t, http.StatusNotFound, "")
+
+	for range 3 {
+		wantStatus(t, e.do(http.MethodGet, "/api/v1/games/images/440.jpg", "", nil), http.StatusTemporaryRedirect)
+	}
+	if n := len(cdn); n != 1 {
+		t.Fatalf("%d download attempts, want 1", n)
+	}
+}
+
+// After the day in the browser cache an unchanged image costs only a 304.
+func TestServeGameImageRevalidates(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(e.images.GetImagePath(730), []byte("CACHED"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := e.do(http.MethodGet, "/api/v1/games/images/730.jpg", "", nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/games/images/730.jpg", nil)
+	req.Header.Set("If-Modified-Since", first.Header().Get("Last-Modified"))
+	w := httptest.NewRecorder()
+	e.router.ServeHTTP(w, req)
+	wantStatus(t, w, http.StatusNotModified)
+	if cc := w.Header().Get("Cache-Control"); w.Body.Len() != 0 || cc != "public, max-age=86400" {
+		t.Fatalf("304 with %d bytes, Cache-Control %q", w.Body.Len(), cc)
+	}
 }

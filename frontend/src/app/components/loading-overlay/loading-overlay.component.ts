@@ -1,6 +1,5 @@
 import { Component, inject, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { AuthService } from '../../services/auth.service';
 import { ConnectionStatusService } from '../../services/connection-status.service';
 
 @Component({
@@ -34,11 +33,12 @@ import { ConnectionStatusService } from '../../services/connection-status.servic
       justify-content: center;
       z-index: 10000;
       backdrop-filter: blur(4px);
-      transition: opacity 0.3s ease;
+      transition: opacity 0.3s ease, visibility 0.3s;
     }
 
     .overlay.hidden {
       opacity: 0;
+      visibility: hidden; // no blur to compute and no message to read out
       pointer-events: none;
     }
 
@@ -97,29 +97,20 @@ import { ConnectionStatusService } from '../../services/connection-status.servic
   `]
 })
 export class LoadingOverlayComponent {
-  private authService = inject(AuthService);
   private connectionStatus = inject(ConnectionStatusService);
 
-  showSpinner = computed(() => {
-    const hasUser = !!this.authService.user();
-    const isAuthenticated = this.authService.isAuthenticated();
-    const isDisconnected = this.connectionStatus.isDisconnected();
-
-    // Show spinner if: authenticated but still loading user data OR disconnected from backend
-    return (isAuthenticated && !hasUser) || isDisconnected;
-  });
+  // Only for a lost backend. Loading the user does not cover the page: the pages
+  // load their own data and need not wait for it.
+  showSpinner = computed(() => this.connectionStatus.isDisconnected());
 
   // Only offered while disconnected; reconnecting continues in the background either way.
   showReloadAction = computed(() => this.connectionStatus.showReloadAction());
 
   message = computed(() => {
-    if (this.connectionStatus.isDisconnected()) {
-      const attempt = this.connectionStatus.currentReconnectAttempt();
-      return attempt > 0
-        ? `Backend connection lost. Reconnecting... (Attempt ${attempt})`
-        : 'Backend connection lost. Reconnecting...';
-    }
-    return 'Loading...';
+    const attempt = this.connectionStatus.currentReconnectAttempt();
+    return attempt > 0
+      ? `Backend connection lost. Reconnecting... (Attempt ${attempt})`
+      : 'Backend connection lost. Reconnecting...';
   });
 
   reload(): void {

@@ -6,6 +6,30 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="game-controller.png">
+  <script>
+    // Requests the games list and the images of the first screen while the app
+    // is still loading, so that both are there when it starts. GameService
+    // takes the result over and asks itself if there is none.
+    (function () {
+      var path = location.pathname;
+      var token = path === '/auth/callback' ? new URLSearchParams(location.search).get('token')
+        : path === '/' || path === '/games' ? localStorage.getItem('lan_party_token')
+        : null;
+      if (!token) return;
+      window.earlyGames = {
+        token: token,
+        response: fetch('/api/v1/games', { headers: { Authorization: 'Bearer ' + token } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (games) {
+            (games && games.pinned_games || []).slice(0, 9).forEach(function (game) {
+              new Image().src = game.header_image_url;
+            });
+            return games;
+          })
+          .catch(function () { return null; })
+      };
+    })();
+  </script>
 </head>
 <body>
   <app-root></app-root>

@@ -47,7 +47,7 @@ import { Subscription, interval } from 'rxjs';
         </div>
 
         <div class="header-right">
-          @if (auth.isAuthenticated()) {
+          @if (auth.user()) {
             <div class="credits-bar-container" [title]="auth.credits() + ' / ' + maxCredits() + ' Credits'">
               <span class="credits-icon">💎</span>
               <div class="credits-bar">

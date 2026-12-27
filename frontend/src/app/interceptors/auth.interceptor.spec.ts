@@ -86,6 +86,18 @@ describe('authInterceptor', () => {
     expect(recordLatency).not.toHaveBeenCalled();
   });
 
+  it('ignores a 401 for a token that a new login has replaced', () => {
+    localStorage.setItem(TOKEN_KEY, 'old.token.sig');
+    const result = requestAndCaptureError();
+    localStorage.setItem(TOKEN_KEY, 'new.token.sig');
+
+    http.expectOne(URL).flush({}, { status: 401, statusText: 'Unauthorized' });
+
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('new.token.sig');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(result.error?.status).toBe(401);
+  });
+
   it.each([0, 500, 502, 503])('marks the backend as unavailable on status %i', status => {
     localStorage.setItem(TOKEN_KEY, 'abc.def.ghi');
     const result = requestAndCaptureError();

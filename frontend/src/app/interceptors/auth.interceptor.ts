@@ -60,7 +60,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     catchError((error: HttpErrorResponse) => {
       console.log('[AuthInterceptor] Error:', error.status, req.url);
 
-      if (error.status === 401) {
+      if (error.status === 401 && token !== getTokenFromStorage()) {
+        // Answer to a request of a previous session: a new login has replaced
+        // the token since, and that session is not over
+        console.log('[AuthInterceptor] 401 for an outdated token, ignoring');
+      } else if (error.status === 401) {
         console.log('[AuthInterceptor] 401 - Removing token and redirecting to login');
         handleUnauthorized(injector, router);
       } else if (error.status === 0 || error.status >= 500) {
