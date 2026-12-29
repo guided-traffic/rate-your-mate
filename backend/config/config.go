@@ -66,6 +66,8 @@ type Config struct {
 	VotingPausedAt         time.Time // Timestamp when voting was paused (for freezing credit generation)
 	VoteVisibilityMode     string    // "user_choice", "all_secret", "all_public" - Default: user_choice
 	NegativeVotingDisabled bool      // When true, negative achievements cannot be voted
+	NegativeVoteMaxPoints  int       // Most points a single negative vote can give (1 to MaxVotePoints)
+	NegativeVoteCost       int       // Credits per point of a negative vote; a positive point costs 1
 
 	// Ranking
 	MinVotesForRanking int // Minimum total votes before rankings are displayed
@@ -149,6 +151,9 @@ func (c *Config) runtimeLocked() RuntimeSettings {
 	}
 }
 
+// MaxVotePoints is the most points a single vote can give.
+const MaxVotePoints = 3
+
 // minCreditIntervalMinutes is the shortest credit interval; the credit
 // service divides by it.
 const minCreditIntervalMinutes = 1
@@ -204,10 +209,14 @@ func Load() *Config {
 
 		// Credits
 		CreditIntervalMinutes: getEnvAsInt("CREDIT_INTERVAL_MINUTES", 10),
-		CreditMax:             getEnvAsInt("CREDIT_MAX", 10),
+		CreditMax:             getEnvAsInt("CREDIT_MAX", 5),
 
 		// Voting visibility - default to user choice
 		VoteVisibilityMode: getEnv("VOTE_VISIBILITY_MODE", "user_choice"),
+
+		// Negative votes
+		NegativeVoteMaxPoints: getEnvAsInt("NEGATIVE_VOTE_MAX_POINTS", 1),
+		NegativeVoteCost:      getEnvAsInt("NEGATIVE_VOTE_COST", 3),
 
 		// Ranking
 		MinVotesForRanking: getEnvAsInt("MIN_VOTES_FOR_RANKING", 10),
@@ -246,6 +255,17 @@ func (c *Config) validate() {
 	if c.CreditIntervalMinutes < minCreditIntervalMinutes {
 		log.Printf("WARNING: CREDIT_INTERVAL_MINUTES=%d is below the minimum, using %d", c.CreditIntervalMinutes, minCreditIntervalMinutes)
 		c.CreditIntervalMinutes = minCreditIntervalMinutes
+	}
+	if clamped := min(max(c.NegativeVoteMaxPoints, 1), MaxVotePoints); clamped != c.NegativeVoteMaxPoints {
+		log.Printf("WARNING: NEGATIVE_VOTE_MAX_POINTS=%d is not between 1 and %d, using %d", c.NegativeVoteMaxPoints, MaxVotePoints, clamped)
+		c.NegativeVoteMaxPoints = clamped
+	}
+	if c.NegativeVoteCost < 1 {
+		log.Printf("WARNING: NEGATIVE_VOTE_COST=%d is below the minimum, using 1", c.NegativeVoteCost)
+		c.NegativeVoteCost = 1
+	}
+	if c.NegativeVoteCost > c.CreditMax {
+		log.Printf("WARNING: NEGATIVE_VOTE_COST=%d is above CREDIT_MAX=%d, nobody can afford a negative vote", c.NegativeVoteCost, c.CreditMax)
 	}
 	if c.PlayerHighlightPrimary > 0 && c.PlayerHighlightSecondary >= c.PlayerHighlightPrimary {
 		log.Printf("WARNING: PLAYER_HIGHLIGHT_SECONDARY=%d has no effect, it is not below PLAYER_HIGHLIGHT_PRIMARY=%d", c.PlayerHighlightSecondary, c.PlayerHighlightPrimary)

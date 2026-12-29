@@ -59,6 +59,8 @@ type UpdateSettingsRequest struct {
 type VotingStatusResponse struct {
 	VotingPaused           bool    `json:"voting_paused"`
 	NegativeVotingDisabled bool    `json:"negative_voting_disabled"`
+	NegativeVoteMaxPoints  int     `json:"negative_vote_max_points"`
+	NegativeVoteCost       int     `json:"negative_vote_cost"`         // Credits per point
 	CountdownTarget        *string `json:"countdown_target,omitempty"` // RFC3339 formatted time, null if not set
 }
 
@@ -96,13 +98,15 @@ func (h *SettingsHandler) GetCountdown(c *gin.Context) {
 	})
 }
 
-// GetVotingStatus returns only the voting paused status (for non-admin users)
+// GetVotingStatus returns what the voting page needs to know (for non-admin users)
 // GET /api/v1/voting-status
 func (h *SettingsHandler) GetVotingStatus(c *gin.Context) {
 	rt := h.cfg.Runtime()
 	c.JSON(http.StatusOK, VotingStatusResponse{
 		VotingPaused:           rt.VotingPaused,
 		NegativeVotingDisabled: rt.NegativeVotingDisabled,
+		NegativeVoteMaxPoints:  h.cfg.NegativeVoteMaxPoints,
+		NegativeVoteCost:       h.cfg.NegativeVoteCost,
 		CountdownTarget:        formatCountdown(rt.CountdownTarget),
 	})
 }

@@ -163,26 +163,35 @@ import { Achievement } from '../../models/achievement.model';
               </span>
             </p>
 
-            <div class="points-selector">
-              <label class="points-label">Punkte:</label>
-              <div class="slider-container">
-                <input
-                  type="range"
-                  min="1"
-                  max="3"
-                  step="1"
-                  [ngModel]="selectedPoints()"
-                  (ngModelChange)="selectedPoints.set($event)"
-                  class="points-slider"
-                  [class.disabled]="auth.credits() < 1"
-                />
-                <div class="points-markers">
-                  <span [class.active]="selectedPoints() >= 1" [class.affordable]="auth.credits() >= 1">1</span>
-                  <span [class.active]="selectedPoints() >= 2" [class.affordable]="auth.credits() >= 2">2</span>
-                  <span [class.active]="selectedPoints() >= 3" [class.affordable]="auth.credits() >= 3">3</span>
+            @if (maxPoints() > 1) {
+              <div class="points-selector">
+                <label class="points-label">Punkte:</label>
+                <div class="slider-container">
+                  <input
+                    type="range"
+                    min="1"
+                    [max]="maxPoints()"
+                    step="1"
+                    [ngModel]="selectedPoints()"
+                    (ngModelChange)="selectedPoints.set($event)"
+                    class="points-slider"
+                    [class.disabled]="auth.credits() < costPerPoint()"
+                  />
+                  <div class="points-markers">
+                    @for (points of pointOptions(); track points) {
+                      <span
+                        [class.active]="selectedPoints() >= points"
+                        [class.affordable]="auth.credits() >= points * costPerPoint()"
+                      >{{ points }}</span>
+                    }
+                  </div>
                 </div>
+                <span class="points-value">{{ selectedPoints() }} {{ selectedPoints() === 1 ? 'Punkt' : 'Punkte' }}</span>
               </div>
-              <span class="points-value">{{ selectedPoints() }} {{ selectedPoints() === 1 ? 'Punkt' : 'Punkte' }}</span>
+            }
+
+            <div class="confirm-cost">
+              Kosten: <span class="cost-value">{{ voteCost() }} {{ voteCost() === 1 ? 'Credit' : 'Credits' }}</span>
             </div>
 
             <div class="secret-toggle">
@@ -226,7 +235,7 @@ import { Achievement } from '../../models/achievement.model';
 
             <button
               class="btn btn-primary btn-lg"
-              [disabled]="submitting() || auth.credits() < selectedPoints() || votingPaused()"
+              [disabled]="submitting() || auth.credits() < voteCost() || votingPaused()"
               (click)="submitVote()"
             >
               @if (submitting()) {
@@ -234,7 +243,7 @@ import { Achievement } from '../../models/achievement.model';
                 Wird gesendet...
               } @else if (votingPaused()) {
                 Voting pausiert
-              } @else if (auth.credits() < selectedPoints()) {
+              } @else if (auth.credits() < voteCost()) {
                 Nicht genug Credits
               } @else {
                 Bewerten
@@ -740,6 +749,13 @@ export class RateComponent implements OnInit {
   selectedPoints = signal(1);
   isSecretVote = signal(false); // Will be set based on achievement type
   voteComment = signal(''); // Optional comment for the vote
+
+  // Negative votes have their own point limit and price (set by the deployment)
+  private isNegative = computed(() => this.selectedAchievement()?.is_positive === false);
+  maxPoints = computed(() => this.isNegative() ? this.settingsService.negativeVoteMaxPoints() : 3);
+  costPerPoint = computed(() => this.isNegative() ? this.settingsService.negativeVoteCost() : 1);
+  pointOptions = computed(() => Array.from({ length: this.maxPoints() }, (_, i) => i + 1));
+  voteCost = computed(() => this.selectedPoints() * this.costPerPoint());
 
   ngOnInit(): void {
     this.loadUsers();

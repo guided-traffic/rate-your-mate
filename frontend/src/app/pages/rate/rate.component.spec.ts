@@ -25,9 +25,13 @@ describe('RateComponent', () => {
     credits?: number;
     votingPaused?: boolean;
     negativeVotingDisabled?: boolean;
+    negativeVoteMaxPoints?: number;
+    negativeVoteCost?: number;
   }
 
-  function setup({ credits = 3, votingPaused = false, negativeVotingDisabled = false }: Options = {}): void {
+  function setup({
+    credits = 3, votingPaused = false, negativeVotingDisabled = false, negativeVoteMaxPoints = 1, negativeVoteCost = 3,
+  }: Options = {}): void {
     localStorage.clear();
     localStorage.setItem(TOKEN_KEY, jwtExpiringIn(3600));
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -53,6 +57,7 @@ describe('RateComponent', () => {
 
     http.expectOne(`${API}/voting-status`).flush({
       voting_paused: votingPaused, negative_voting_disabled: negativeVotingDisabled,
+      negative_vote_max_points: negativeVoteMaxPoints, negative_vote_cost: negativeVoteCost,
     });
     http.expectOne(`${API}/users/others`).flush({ users: [alice, bob] });
     http.expectOne(`${API}/achievements`).flush({ achievements: [pro, rager], positive: [pro], negative: [rager] });
@@ -186,6 +191,42 @@ describe('RateComponent', () => {
     });
   });
 
+  describe('negative votes', () => {
+    const cost = () => el.querySelector('.cost-value')!.textContent;
+
+    it('offers no point choice at a limit of 1 and shows the price', () => {
+      setup({ credits: 3 });
+      choose('Alice', 'Rage Quitter');
+
+      expect(el.querySelector('.points-slider')).toBeNull();
+      expect(cost()).toBe('3 Credits');
+      expect(submitButton().disabled).toBe(false);
+    });
+
+    it('blocks the vote below its price, but not a positive one', () => {
+      setup({ credits: 2 });
+      choose('Alice', 'Rage Quitter');
+      expect(submitButton().disabled).toBe(true);
+      expect(submitButton().textContent).toContain('Nicht genug Credits');
+
+      choose('Alice', 'Pro Player');
+      expect(cost()).toBe('1 Credit');
+      expect(submitButton().disabled).toBe(false);
+    });
+
+    it('follows the configured limit and price', () => {
+      setup({ credits: 3, negativeVoteMaxPoints: 2, negativeVoteCost: 2 });
+      choose('Alice', 'Rage Quitter');
+
+      const markers = Array.from(el.querySelectorAll('.points-markers span'));
+      expect(markers.map(m => m.classList.contains('affordable'))).toEqual([true, false]);
+
+      setPoints(2);
+      expect(cost()).toBe('4 Credits');
+      expect(submitButton().disabled).toBe(true);
+    });
+  });
+
   it('blocks voting and shows a banner while voting is paused', () => {
     setup({ votingPaused: true });
     expect(el.querySelector('.paused-banner')).not.toBeNull();
@@ -200,7 +241,6 @@ describe('RateComponent', () => {
       setup({ credits: 3 });
       const success = vi.spyOn(notifications, 'success');
       choose('Bob', 'Rage Quitter');
-      setPoints(2);
       const comment = el.querySelector<HTMLTextAreaElement>('#vote-comment')!;
       comment.value = '  nice rage  ';
       comment.dispatchEvent(new Event('input'));
@@ -214,16 +254,16 @@ describe('RateComponent', () => {
       const req = http.expectOne(`${API}/votes`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({
-        to_user_id: 3, achievement_id: 'rager', points: 2, is_secret: true, comment: 'nice rage',
+        to_user_id: 3, achievement_id: 'rager', points: 1, is_secret: true, comment: 'nice rage',
       });
-      req.flush({ vote: {}, credits: 1 });
+      req.flush({ vote: {}, credits: 0 });
       fixture.detectChanges();
 
-      expect(auth.credits()).toBe(1);
+      expect(auth.credits()).toBe(0);
       expect(playReviewGiven).toHaveBeenCalledTimes(1);
       expect(success).toHaveBeenCalledWith(
         'Bewertung abgegeben!',
-        'Du hast Bob 2 Punkte für "Rage Quitter" gegeben. (geheim)',
+        'Du hast Bob 1 Punkt für "Rage Quitter" gegeben. (geheim)',
       );
       expect(el.querySelector('.confirm-card')).toBeNull();
       expect(el.querySelector('.player-card.selected')).toBeNull();

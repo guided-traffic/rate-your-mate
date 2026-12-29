@@ -108,9 +108,18 @@ func (s *CreditService) CanAffordVote(user *models.User) bool {
 	return user.Credits >= 1
 }
 
-// CanAffordVoteWithPoints checks if a user has enough credits for a vote with specific points
-func (s *CreditService) CanAffordVoteWithPoints(user *models.User, points int) bool {
-	return user.Credits >= points
+// VoteCost returns the credits a vote costs: one per point for a positive
+// vote, NegativeVoteCost per point for a negative one.
+func (s *CreditService) VoteCost(isPositive bool, points int) int {
+	if isPositive {
+		return points
+	}
+	return points * s.cfg.NegativeVoteCost
+}
+
+// CanAffordCost checks if a user has at least cost credits
+func (s *CreditService) CanAffordCost(user *models.User, cost int) bool {
+	return user.Credits >= cost
 }
 
 // DeductVoteCost deducts the cost of a vote from the user's credits
@@ -118,7 +127,7 @@ func (s *CreditService) DeductVoteCost(userID uint64) error {
 	return s.userRepo.DeductCredit(userID)
 }
 
-// DeductVoteCostWithPoints deducts multiple credits for a vote with points
-func (s *CreditService) DeductVoteCostWithPoints(userID uint64, points int) error {
-	return s.userRepo.DeductCredits(userID, points)
+// DeductCost deducts cost credits from the user
+func (s *CreditService) DeductCost(userID uint64, cost int) error {
+	return s.userRepo.DeductCredits(userID, cost)
 }

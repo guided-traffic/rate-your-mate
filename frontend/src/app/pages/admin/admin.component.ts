@@ -1765,12 +1765,12 @@ export class AdminComponent implements OnInit, AfterViewChecked {
 
   // Form values
   creditIntervalMinutes = 10;
-  creditMax = 10;
+  creditMax = 5;
   minVotesForRanking = 10;
 
   // Original values for comparison
   private originalCreditIntervalMinutes = 10;
-  private originalCreditMax = 10;
+  private originalCreditMax = 5;
   private originalMinVotesForRanking = 10;
 
   ngAfterViewChecked(): void {

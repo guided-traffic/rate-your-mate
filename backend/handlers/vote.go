@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -92,10 +93,16 @@ func (h *VoteHandler) Create(c *gin.Context) {
 		points = 1
 	}
 
-	// Validate points (1-3)
-	if points < 1 || points > 3 {
+	// Validate points
+	if points < 1 || points > config.MaxVotePoints {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Points must be between 1 and 3",
+			"error": fmt.Sprintf("Points must be between 1 and %d", config.MaxVotePoints),
+		})
+		return
+	}
+	if !achievement.IsPositive && points > h.cfg.NegativeVoteMaxPoints {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": fmt.Sprintf("Negative votes can give at most %d point(s)", h.cfg.NegativeVoteMaxPoints),
 		})
 		return
 	}
@@ -164,8 +171,9 @@ func (h *VoteHandler) Create(c *gin.Context) {
 		fromUser = reloaded
 	}
 
-	// Check if user has enough credits for the requested points
-	if !h.creditService.CanAffordVoteWithPoints(fromUser, points) {
+	// Check if user has enough credits for the vote
+	cost := h.creditService.VoteCost(achievement.IsPositive, points)
+	if !h.creditService.CanAffordCost(fromUser, cost) {
 		c.JSON(http.StatusPaymentRequired, gin.H{
 			"error":   "Insufficient credits",
 			"credits": fromUser.Credits,
@@ -173,8 +181,7 @@ func (h *VoteHandler) Create(c *gin.Context) {
 		return
 	}
 
-	// Deduct credits based on points
-	if err := h.creditService.DeductVoteCostWithPoints(fromUserID, points); err != nil {
+	if err := h.creditService.DeductCost(fromUserID, cost); err != nil {
 		log.Printf("Failed to deduct credits: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to process vote",

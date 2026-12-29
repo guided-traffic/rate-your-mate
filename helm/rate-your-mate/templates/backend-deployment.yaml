@@ -73,6 +73,10 @@ spec:
               value: "{{ .Values.backend.env.CREDIT_INTERVAL_MINUTES }}"
             - name: CREDIT_MAX
               value: "{{ .Values.backend.env.CREDIT_MAX }}"
+            - name: NEGATIVE_VOTE_MAX_POINTS
+              value: "{{ .Values.backend.env.NEGATIVE_VOTE_MAX_POINTS }}"
+            - name: NEGATIVE_VOTE_COST
+              value: "{{ .Values.backend.env.NEGATIVE_VOTE_COST }}"
             {{- include "rate-your-mate.idListEnv" (dict "name" "ADMIN_STEAM_IDS" "kind" "steamId" "value" .Values.backend.env.ADMIN_STEAM_IDS) | nindent 12 }}
             {{- include "rate-your-mate.idListEnv" (dict "name" "BANNED_STEAM_IDS" "kind" "steamId" "value" .Values.backend.env.BANNED_STEAM_IDS) | nindent 12 }}
             {{- include "rate-your-mate.idListEnv" (dict "name" "PINNED_GAME_IDS" "kind" "appId" "value" .Values.backend.env.PINNED_GAME_IDS) | nindent 12 }}

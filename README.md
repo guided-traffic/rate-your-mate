@@ -85,7 +85,9 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 | `secrets.adminPassword` | Optionales Admin-Passwort: wenn gesetzt, prüft das Backend es bei jedem Admin-Request außer dem Hervorheben von Spielen (Header `X-Admin-Password`, das Admin-Panel fragt es einmal pro Sitzung ab) | `""` |
 | `backend.env.BACKEND_URL` | Öffentliche URL des Backends; daraus entstehen Steam-Login-`return_to` und die Prüfung des Callbacks (bei aktivem Ingress mit `ingress.host` automatisch gesetzt) | `"http://localhost:8080"` |
 | `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe (Minimum 1, kleinere Werte werden auf 1 gesetzt) | `10` |
-| `backend.env.CREDIT_MAX` | Maximale Credits pro Spieler | `10` |
+| `backend.env.CREDIT_MAX` | Maximale Credits, die ein Spieler aufsparen kann (im Admin-Panel bis zum nächsten Neustart änderbar) | `"5"` |
+| `backend.env.NEGATIVE_VOTE_MAX_POINTS` | Maximale Punkte pro negativer Bewertung (1 bis 3; positive Bewertungen gehen immer bis 3) | `"1"` |
+| `backend.env.NEGATIVE_VOTE_COST` | Credits pro Punkt einer negativen Bewertung (Minimum 1; ein positiver Punkt kostet 1). Über `CREDIT_MAX` kann sich niemand eine negative Bewertung leisten | `"3"` |
 | `backend.env.JWT_EXPIRATION_DAYS` | JWT Gültigkeit in Tagen | `7` |
 | `backend.env.ADMIN_STEAM_IDS` | Steam IDs mit Admin-Rechten: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |
 | `backend.env.BANNED_STEAM_IDS` | Steam IDs, die sich nie anmelden dürfen: komma-separierter String oder YAML-Liste (IDs als String quoten) | `""` |

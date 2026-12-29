@@ -77,3 +77,29 @@ func TestPlayerHighlightFromEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestCreditAndNegativeVoteSettings(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret")
+	cfg := Load()
+	if cfg.CreditMax != 5 || cfg.NegativeVoteMaxPoints != 1 || cfg.NegativeVoteCost != 3 {
+		t.Fatalf("defaults = %d/%d/%d, want 5/1/3", cfg.CreditMax, cfg.NegativeVoteMaxPoints, cfg.NegativeVoteCost)
+	}
+
+	for _, tc := range []struct {
+		points, cost         string
+		wantPoints, wantCost int
+	}{
+		{"2", "2", 2, 2},
+		{"0", "0", 1, 1},
+		{"9", "-1", 3, 1},
+		{"", "", 1, 3},
+	} {
+		t.Setenv("NEGATIVE_VOTE_MAX_POINTS", tc.points)
+		t.Setenv("NEGATIVE_VOTE_COST", tc.cost)
+		cfg := Load()
+		if cfg.NegativeVoteMaxPoints != tc.wantPoints || cfg.NegativeVoteCost != tc.wantCost {
+			t.Errorf("%q/%q: got %d/%d, want %d/%d", tc.points, tc.cost,
+				cfg.NegativeVoteMaxPoints, cfg.NegativeVoteCost, tc.wantPoints, tc.wantCost)
+		}
+	}
+}

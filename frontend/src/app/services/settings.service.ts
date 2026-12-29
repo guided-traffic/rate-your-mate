@@ -8,6 +8,8 @@ import { AdminPasswordService } from '../pages/admin/admin-password.service';
 export interface VotingStatusResponse {
   voting_paused: boolean;
   negative_voting_disabled: boolean;
+  negative_vote_max_points: number;
+  negative_vote_cost: number; // credits per point
   countdown_target?: string | null; // RFC3339 formatted time, null if not set
 }
 
@@ -61,6 +63,13 @@ export class SettingsService {
   private negativeVotingDisabledSignal = signal(false);
   readonly negativeVotingDisabled = this.negativeVotingDisabledSignal.asReadonly();
 
+  // Limits of negative votes, fixed by the deployment. The initial values are
+  // the backend defaults.
+  private negativeVoteMaxPointsSignal = signal(1);
+  readonly negativeVoteMaxPoints = this.negativeVoteMaxPointsSignal.asReadonly();
+  private negativeVoteCostSignal = signal(3);
+  readonly negativeVoteCost = this.negativeVoteCostSignal.asReadonly();
+
   // Countdown target (RFC3339 formatted time, null if not set)
   private countdownTargetSignal = signal<string | null>(null);
   readonly countdownTarget = this.countdownTargetSignal.asReadonly();
@@ -76,6 +85,8 @@ export class SettingsService {
       next: (response) => {
         this.votingPausedSignal.set(response.voting_paused);
         this.negativeVotingDisabledSignal.set(response.negative_voting_disabled);
+        this.negativeVoteMaxPointsSignal.set(response.negative_vote_max_points ?? 1);
+        this.negativeVoteCostSignal.set(response.negative_vote_cost ?? 3);
         this.countdownTargetSignal.set(response.countdown_target || null);
       },
       error: (err) => {

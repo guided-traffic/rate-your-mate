@@ -140,14 +140,14 @@ func TestVoteCostDeduction(t *testing.T) {
 	svc, repo := newCreditFixture(t, nil)
 	u := creditUser(t, repo, 3, time.Now())
 
-	if svc.CanAffordVoteWithPoints(u, 4) || !svc.CanAffordVoteWithPoints(u, 3) || !svc.CanAffordVote(u) {
+	if svc.CanAffordCost(u, 4) || !svc.CanAffordCost(u, 3) || !svc.CanAffordVote(u) {
 		t.Fatal("affordability check wrong for 3 credits")
 	}
 	if svc.CanAffordVote(&models.User{Credits: 0}) {
 		t.Fatal("user without credits can afford a vote")
 	}
 
-	if err := svc.DeductVoteCostWithPoints(u.ID, 2); err != nil {
+	if err := svc.DeductCost(u.ID, 2); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.DeductVoteCost(u.ID); err != nil {
@@ -161,10 +161,27 @@ func TestVoteCostDeduction(t *testing.T) {
 	if err := svc.DeductVoteCost(u.ID); err == nil {
 		t.Fatal("deduction without credits succeeded")
 	}
-	if err := svc.DeductVoteCostWithPoints(u.ID, 3); err == nil {
+	if err := svc.DeductCost(u.ID, 3); err == nil {
 		t.Fatal("deduction of 3 without credits succeeded")
 	}
 	if got := stored(t, repo, u.ID).Credits; got != 0 {
 		t.Fatalf("credits = %d after failed deduction, want 0", got)
+	}
+}
+
+func TestVoteCost(t *testing.T) {
+	svc, _ := newCreditFixture(t, func(c *config.Config) { c.NegativeVoteCost = 3 })
+	for _, tc := range []struct {
+		positive     bool
+		points, want int
+	}{
+		{true, 1, 1},
+		{true, 3, 3},
+		{false, 1, 3},
+		{false, 2, 6},
+	} {
+		if got := svc.VoteCost(tc.positive, tc.points); got != tc.want {
+			t.Errorf("VoteCost(%v, %d) = %d, want %d", tc.positive, tc.points, got, tc.want)
+		}
 	}
 }

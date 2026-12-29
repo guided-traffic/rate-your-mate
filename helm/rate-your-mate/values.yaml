@@ -55,7 +55,14 @@ backend:
     BACKEND_URL: "http://localhost:8080"
     JWT_EXPIRATION_DAYS: "7"
     CREDIT_INTERVAL_MINUTES: "10"
-    CREDIT_MAX: "10"
+    # Most credits a player can save up
+    CREDIT_MAX: "5"
+    # Most points a single negative vote can give (1 to 3; positive votes can
+    # always give up to 3)
+    NEGATIVE_VOTE_MAX_POINTS: "1"
+    # Credits per point of a negative vote (minimum 1; a point of a positive
+    # vote costs 1). Above CREDIT_MAX nobody can afford a negative vote.
+    NEGATIVE_VOTE_COST: "3"
     # The three lists below take either a comma-separated string or a YAML
     # list with one entry per item (room for a comment per entry):
     #   PINNED_GAME_IDS:

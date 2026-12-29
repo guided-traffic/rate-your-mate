@@ -41,8 +41,13 @@ describe('SettingsService', () => {
 
   describe('voting status on startup', () => {
     it('loads GET /voting-status into the global signals', () => {
-      flushVotingStatus({ voting_paused: true, negative_voting_disabled: true, countdown_target: '2026-12-24T18:00:00Z' });
+      flushVotingStatus({
+        voting_paused: true, negative_voting_disabled: true, negative_vote_max_points: 2, negative_vote_cost: 4,
+        countdown_target: '2026-12-24T18:00:00Z',
+      });
 
+      expect(service.negativeVoteMaxPoints()).toBe(2);
+      expect(service.negativeVoteCost()).toBe(4);
       expect(service.votingPaused()).toBe(true);
       expect(service.negativeVotingDisabled()).toBe(true);
       expect(service.countdownTarget()).toBe('2026-12-24T18:00:00Z');
@@ -59,6 +64,8 @@ describe('SettingsService', () => {
 
       expect(service.votingPaused()).toBe(false);
       expect(service.negativeVotingDisabled()).toBe(false);
+      expect(service.negativeVoteMaxPoints()).toBe(1);
+      expect(service.negativeVoteCost()).toBe(3);
       expect(service.countdownTarget()).toBeNull();
     });
   });

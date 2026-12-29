@@ -126,7 +126,7 @@ func TestCountdownOmittedWhenUnset(t *testing.T) {
 		t.Fatalf("countdown body = %s", w.Body)
 	}
 	w = e.do(http.MethodGet, "/api/v1/voting-status", e.token(alice), nil)
-	if w.Body.String() != `{"voting_paused":false,"negative_voting_disabled":false}` {
+	if w.Body.String() != `{"voting_paused":false,"negative_voting_disabled":false,"negative_vote_max_points":1,"negative_vote_cost":3}` {
 		t.Fatalf("voting status body = %s", w.Body)
 	}
 }

@@ -62,12 +62,13 @@ func TestCreateVoteDefaultsAndSecrecy(t *testing.T) {
 		achievement string
 		extra       []any
 		wantPoints  int
+		wantCost    int
 		wantSecret  bool
 	}{
-		{"positive defaults to open, 1 point", "teamplayer", nil, 1, false},
-		{"negative defaults to secret", "toxic", nil, 1, true},
-		{"negative explicitly open", "toxic", []any{"is_secret", false}, 1, false},
-		{"positive explicitly secret", "teamplayer", []any{"is_secret", true, "points", 2}, 2, true},
+		{"positive defaults to open, 1 point", "teamplayer", nil, 1, 1, false},
+		{"negative defaults to secret", "toxic", nil, 1, 3, true},
+		{"negative explicitly open", "toxic", []any{"is_secret", false}, 1, 3, false},
+		{"positive explicitly secret", "teamplayer", []any{"is_secret", true, "points", 2}, 2, 2, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,8 +82,8 @@ func TestCreateVoteDefaultsAndSecrecy(t *testing.T) {
 			if v.Points != tc.wantPoints || v.IsSecret != tc.wantSecret {
 				t.Fatalf("points=%d secret=%v, want %d/%v", v.Points, v.IsSecret, tc.wantPoints, tc.wantSecret)
 			}
-			if got := e.reloadUser(alice.ID).Credits; got != 3-tc.wantPoints {
-				t.Fatalf("credits = %d, want %d", got, 3-tc.wantPoints)
+			if got := e.reloadUser(alice.ID).Credits; got != 3-tc.wantCost {
+				t.Fatalf("credits = %d, want %d", got, 3-tc.wantCost)
 			}
 		})
 	}
@@ -171,6 +172,20 @@ func TestCreateVoteRejections(t *testing.T) {
 			errorMsg: "Insufficient credits",
 		},
 		{
+			name:     "negative vote above its point limit",
+			credits:  10,
+			body:     func(_, bob *models.User) any { return voteBody(bob.ID, "toxic", "points", 2) },
+			status:   http.StatusBadRequest,
+			errorMsg: "Negative votes can give at most 1 point(s)",
+		},
+		{
+			name:     "not enough credits for a negative vote",
+			credits:  2,
+			body:     func(_, bob *models.User) any { return voteBody(bob.ID, "toxic") },
+			status:   http.StatusPaymentRequired,
+			errorMsg: "Insufficient credits",
+		},
+		{
 			name:     "no credits",
 			credits:  0,
 			body:     func(_, bob *models.User) any { return voteBody(bob.ID, "pro-player") },
@@ -201,6 +216,35 @@ func TestCreateVoteRejections(t *testing.T) {
 				t.Fatalf("vote count = %d, %v; want 0", n, err)
 			}
 		})
+	}
+}
+
+// Point limit and price of negative votes come from the configuration; the
+// price applies per point. Positive votes are not affected.
+func TestCreateVoteNegativeLimitsConfigurable(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) {
+		c.NegativeVoteMaxPoints = 2
+		c.NegativeVoteCost = 4
+	})
+	alice := e.user(aliceSteamID, "alice", 10)
+	bob := e.user(bobSteamID, "bob", 0)
+
+	w := e.do(http.MethodGet, "/api/v1/voting-status", e.token(alice), nil)
+	wantStatus(t, w, http.StatusOK)
+	if s := decode[VotingStatusResponse](t, w); s.NegativeVoteMaxPoints != 2 || s.NegativeVoteCost != 4 {
+		t.Fatalf("voting status = %+v, want 2 points at 4 credits", s)
+	}
+
+	w = e.do(http.MethodPost, "/api/v1/votes", e.token(alice), voteBody(bob.ID, "toxic", "points", 2))
+	wantStatus(t, w, http.StatusCreated)
+	if resp := decode[voteResponse](t, w); resp.Credits != 2 || resp.Vote.Points != 2 {
+		t.Fatalf("credits = %d, points = %d, want 2/2", resp.Credits, resp.Vote.Points)
+	}
+
+	w = e.do(http.MethodPost, "/api/v1/votes", e.token(alice), voteBody(bob.ID, "pro-player", "points", 2))
+	wantStatus(t, w, http.StatusCreated)
+	if got := decode[voteResponse](t, w).Credits; got != 0 {
+		t.Fatalf("credits after positive vote = %d, want 0", got)
 	}
 }
 

@@ -134,6 +134,8 @@ func newEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 		JWTExpirationDays:     7,
 		CreditIntervalMinutes: 10,
 		CreditMax:             10,
+		NegativeVoteMaxPoints: 1,
+		NegativeVoteCost:      3,
 		VoteVisibilityMode:    "user_choice",
 		MinVotesForRanking:    3,
 		AdminSteamIDs:         []string{adminSteamID},
