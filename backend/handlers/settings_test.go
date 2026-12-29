@@ -9,6 +9,7 @@ import (
 
 	"github.com/guided-traffic/rate-your-mate/backend/config"
 	"github.com/guided-traffic/rate-your-mate/backend/models"
+	"github.com/guided-traffic/rate-your-mate/backend/repository"
 	"github.com/guided-traffic/rate-your-mate/backend/websocket"
 )
 
@@ -190,6 +191,10 @@ func TestUpdateSettingsValidation(t *testing.T) {
 		{"min votes -1", map[string]any{"min_votes_for_ranking": -1}, "min_votes_for_ranking must be between 0 and 1000"},
 		{"min votes 1001", map[string]any{"min_votes_for_ranking": 1001}, "min_votes_for_ranking must be between 0 and 1000"},
 		{"countdown not RFC3339", map[string]any{"countdown_target": "24.12.2026 18:00"}, "countdown_target must be in RFC3339 format (e.g., 2024-12-31T18:00:00Z)"},
+		{"voting start alone", map[string]any{"voting_start": "2026-12-28T08:00:00Z"}, "voting_start and voting_end must be set together"},
+		{"voting end empty", map[string]any{"voting_start": "2026-12-28T08:00:00Z", "voting_end": ""}, "voting_start and voting_end must be set together"},
+		{"voting window not RFC3339", map[string]any{"voting_start": "2026-12-28T08:00:00Z", "voting_end": "29.12.2026"}, "voting_start and voting_end must be in RFC3339 format (e.g., 2024-12-31T18:00:00Z)"},
+		{"voting window reversed", map[string]any{"voting_start": "2026-12-29T01:00:00Z", "voting_end": "2026-12-28T08:00:00Z"}, "voting_end must be after voting_start"},
 		{"wrong type", map[string]any{"credit_max": "ten"}, "Invalid request body"},
 		{"malformed JSON", `{"credit_max":`, "Invalid request body"},
 	}
@@ -454,5 +459,70 @@ func TestBanAndUnbanUser(t *testing.T) {
 	}
 	if banned, _ := e.users.IsBanned(bobSteamID); !banned {
 		t.Fatal("unban lifted another user's ban")
+	}
+}
+
+// The voting window applies at once, reaches every client and is stored, so
+// main.go finds it again after a restart.
+func TestVotingWindow(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user(adminSteamID, "admin", 0)
+	alice := e.user(aliceSteamID, "alice", 5)
+	bob := e.user(bobSteamID, "bob", 0)
+	tok := e.token(admin)
+	ws := e.connectWS(admin)
+	repo := repository.NewSettingsRepository()
+
+	put := func(start, end string) *websocket.SettingsPayload {
+		t.Helper()
+		wantStatus(t, e.do(http.MethodPut, "/api/v1/admin/settings", tok, map[string]any{"voting_start": start, "voting_end": end}), http.StatusOK)
+		var p websocket.SettingsPayload
+		if err := json.Unmarshal(ws.next(string(websocket.MessageTypeSettingsUpdate)).Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		return &p
+	}
+	vote := func(want int) {
+		t.Helper()
+		wantStatus(t, e.do(http.MethodPost, "/api/v1/votes", e.token(alice), voteBody(bob.ID, "pro-player")), want)
+	}
+	status := func() VotingStatusResponse {
+		t.Helper()
+		return decode[VotingStatusResponse](t, e.do(http.MethodGet, "/api/v1/voting-status", e.token(alice), nil))
+	}
+
+	// A window in the past closes voting.
+	p := put("2020-12-28T09:00:00+01:00", "2020-12-29T02:00:00+01:00")
+	if p.VotingStart == nil || *p.VotingStart != "2020-12-28T09:00:00+01:00" || p.VotingEnd == nil {
+		t.Fatalf("broadcast = %+v", p)
+	}
+	if s := status(); s.VotingStart == nil || s.VotingEnd == nil || *s.VotingEnd != "2020-12-29T02:00:00+01:00" {
+		t.Fatalf("voting status = %+v", s)
+	}
+	vote(http.StatusForbidden)
+	start, end, err := repo.GetVotingWindow()
+	if err != nil || !start.Equal(time.Date(2020, 12, 28, 8, 0, 0, 0, time.UTC)) || !end.Equal(time.Date(2020, 12, 29, 1, 0, 0, 0, time.UTC)) {
+		t.Fatalf("stored window = %v to %v, %v", start, end, err)
+	}
+
+	// Another setting leaves the window alone.
+	wantStatus(t, e.do(http.MethodPut, "/api/v1/admin/settings", tok, map[string]any{"credit_max": 7}), http.StatusOK)
+	ws.next(string(websocket.MessageTypeSettingsUpdate))
+	vote(http.StatusForbidden)
+
+	// A current window opens it.
+	put(time.Now().Add(-time.Hour).Format(time.RFC3339), time.Now().Add(time.Hour).Format(time.RFC3339))
+	vote(http.StatusCreated)
+
+	// Removing the window opens voting without a limit.
+	if p := put("", ""); p.VotingStart != nil || p.VotingEnd != nil {
+		t.Fatalf("broadcast after removal = %+v", p)
+	}
+	if s := status(); s.VotingStart != nil || s.VotingEnd != nil {
+		t.Fatalf("voting status after removal = %+v", s)
+	}
+	vote(http.StatusCreated)
+	if start, end, err := repo.GetVotingWindow(); err != nil || !start.IsZero() || !end.IsZero() {
+		t.Fatalf("window still stored: %v to %v, %v", start, end, err)
 	}
 }

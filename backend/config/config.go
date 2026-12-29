@@ -64,6 +64,8 @@ type Config struct {
 	// Voting
 	VotingPaused           bool
 	VotingPausedAt         time.Time // Timestamp when voting was paused (for freezing credit generation)
+	VotingStart            time.Time // Votes are possible from here ...
+	VotingEnd              time.Time // ... until just before here; both zero: no limit. Stored in the database.
 	VoteVisibilityMode     string    // "user_choice", "all_secret", "all_public" - Default: user_choice
 	NegativeVotingDisabled bool      // When true, negative achievements cannot be voted
 	NegativeVoteMaxPoints  int       // Most points a single negative vote can give (1 to MaxVotePoints)
@@ -107,10 +109,33 @@ type RuntimeSettings struct {
 	CreditMax              int
 	VotingPaused           bool
 	VotingPausedAt         time.Time
+	VotingStart            time.Time
+	VotingEnd              time.Time
 	VoteVisibilityMode     string
 	NegativeVotingDisabled bool
 	MinVotesForRanking     int
 	CountdownTarget        time.Time
+}
+
+// HasVotingWindow reports whether voting is limited to a time window.
+func (r RuntimeSettings) HasVotingWindow() bool {
+	return !r.VotingStart.IsZero() && !r.VotingEnd.IsZero()
+}
+
+// InVotingWindow reports whether now is inside the voting window. Without a
+// window every time is.
+func (r RuntimeSettings) InVotingWindow(now time.Time) bool {
+	return !r.HasVotingWindow() || (!now.Before(r.VotingStart) && now.Before(r.VotingEnd))
+}
+
+// FormatVotingWindow returns both ends of the voting window as RFC3339, or
+// two nils without a window.
+func (r RuntimeSettings) FormatVotingWindow() (start, end *string) {
+	if !r.HasVotingWindow() {
+		return nil, nil
+	}
+	s, e := r.VotingStart.Format(time.RFC3339), r.VotingEnd.Format(time.RFC3339)
+	return &s, &e
 }
 
 // Runtime returns a consistent copy of the runtime settings.
@@ -131,6 +156,8 @@ func (c *Config) UpdateRuntime(fn func(*RuntimeSettings)) RuntimeSettings {
 	c.CreditMax = r.CreditMax
 	c.VotingPaused = r.VotingPaused
 	c.VotingPausedAt = r.VotingPausedAt
+	c.VotingStart = r.VotingStart
+	c.VotingEnd = r.VotingEnd
 	c.VoteVisibilityMode = r.VoteVisibilityMode
 	c.NegativeVotingDisabled = r.NegativeVotingDisabled
 	c.MinVotesForRanking = r.MinVotesForRanking
@@ -144,6 +171,8 @@ func (c *Config) runtimeLocked() RuntimeSettings {
 		CreditMax:              c.CreditMax,
 		VotingPaused:           c.VotingPaused,
 		VotingPausedAt:         c.VotingPausedAt,
+		VotingStart:            c.VotingStart,
+		VotingEnd:              c.VotingEnd,
 		VoteVisibilityMode:     c.VoteVisibilityMode,
 		NegativeVotingDisabled: c.NegativeVotingDisabled,
 		MinVotesForRanking:     c.MinVotesForRanking,

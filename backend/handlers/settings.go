@@ -21,20 +21,24 @@ type SettingsHandler struct {
 	wsHub    *websocket.Hub
 	userRepo *repository.UserRepository
 	voteRepo *repository.VoteRepository
+	settings *repository.SettingsRepository
 }
 
 // NewSettingsHandler creates a new settings handler
-func NewSettingsHandler(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, voteRepo *repository.VoteRepository) *SettingsHandler {
+func NewSettingsHandler(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, voteRepo *repository.VoteRepository, settings *repository.SettingsRepository) *SettingsHandler {
 	return &SettingsHandler{
 		cfg:      cfg,
 		wsHub:    wsHub,
 		userRepo: userRepo,
 		voteRepo: voteRepo,
+		settings: settings,
 	}
 }
 
 // GetSettingsRequest represents the response for GET /settings
 type GetSettingsResponse struct {
+	VotingStart            *string `json:"voting_start,omitempty"` // RFC3339, null if voting is not limited to a time window
+	VotingEnd              *string `json:"voting_end,omitempty"`
 	CreditIntervalMinutes  int     `json:"credit_interval_minutes"`
 	CreditMax              int     `json:"credit_max"`
 	VotingPaused           bool    `json:"voting_paused"`
@@ -53,11 +57,15 @@ type UpdateSettingsRequest struct {
 	MinVotesForRanking     *int    `json:"min_votes_for_ranking"`
 	NegativeVotingDisabled *bool   `json:"negative_voting_disabled"`
 	CountdownTarget        *string `json:"countdown_target"` // RFC3339 formatted time, empty string to clear
+	VotingStart            *string `json:"voting_start"`     // RFC3339, only together with voting_end; both empty to clear
+	VotingEnd              *string `json:"voting_end"`
 }
 
 // VotingStatusResponse represents the response for GET /voting-status
 type VotingStatusResponse struct {
 	VotingPaused           bool    `json:"voting_paused"`
+	VotingStart            *string `json:"voting_start,omitempty"` // RFC3339, null if voting is not limited to a time window
+	VotingEnd              *string `json:"voting_end,omitempty"`
 	NegativeVotingDisabled bool    `json:"negative_voting_disabled"`
 	NegativeVoteMaxPoints  int     `json:"negative_vote_max_points"`
 	NegativeVoteCost       int     `json:"negative_vote_cost"`         // Credits per point
@@ -79,7 +87,10 @@ func formatCountdown(target time.Time) *string {
 }
 
 func settingsResponse(rt config.RuntimeSettings) GetSettingsResponse {
+	votingStart, votingEnd := rt.FormatVotingWindow()
 	return GetSettingsResponse{
+		VotingStart:            votingStart,
+		VotingEnd:              votingEnd,
 		CreditIntervalMinutes:  rt.CreditIntervalMinutes,
 		CreditMax:              rt.CreditMax,
 		VotingPaused:           rt.VotingPaused,
@@ -102,7 +113,10 @@ func (h *SettingsHandler) GetCountdown(c *gin.Context) {
 // GET /api/v1/voting-status
 func (h *SettingsHandler) GetVotingStatus(c *gin.Context) {
 	rt := h.cfg.Runtime()
+	votingStart, votingEnd := rt.FormatVotingWindow()
 	c.JSON(http.StatusOK, VotingStatusResponse{
+		VotingStart:            votingStart,
+		VotingEnd:              votingEnd,
 		VotingPaused:           rt.VotingPaused,
 		NegativeVotingDisabled: rt.NegativeVotingDisabled,
 		NegativeVoteMaxPoints:  h.cfg.NegativeVoteMaxPoints,
@@ -146,6 +160,31 @@ func validateSettingsRequest(req *UpdateSettingsRequest) (string, time.Time) {
 	return "", countdown
 }
 
+// parseVotingWindow returns the voting window of req, two zero times if it is
+// to be removed, or an error message.
+func parseVotingWindow(req *UpdateSettingsRequest) (start, end time.Time, msg string) {
+	if req.VotingStart == nil && req.VotingEnd == nil {
+		return time.Time{}, time.Time{}, ""
+	}
+	if req.VotingStart == nil || req.VotingEnd == nil || (*req.VotingStart == "") != (*req.VotingEnd == "") {
+		return time.Time{}, time.Time{}, "voting_start and voting_end must be set together"
+	}
+	if *req.VotingStart == "" {
+		return time.Time{}, time.Time{}, ""
+	}
+	start, err := time.Parse(time.RFC3339, *req.VotingStart)
+	if err == nil {
+		end, err = time.Parse(time.RFC3339, *req.VotingEnd)
+	}
+	if err != nil {
+		return time.Time{}, time.Time{}, "voting_start and voting_end must be in RFC3339 format (e.g., 2024-12-31T18:00:00Z)"
+	}
+	if !end.After(start) {
+		return time.Time{}, time.Time{}, "voting_end must be after voting_start"
+	}
+	return start, end, ""
+}
+
 // UpdateSettings updates the settings (admin only). The request is validated
 // as a whole first; a rejected request changes nothing.
 // PUT /api/v1/admin/settings
@@ -162,6 +201,22 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 	if msg != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 		return
+	}
+	votingStart, votingEnd, msg := parseVotingWindow(&req)
+	if msg != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+
+	// The voting window has to survive a restart: store it before it applies
+	if req.VotingStart != nil {
+		if err := h.settings.SetVotingWindow(votingStart, votingEnd); err != nil {
+			log.Printf("Error storing voting window: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to store settings",
+			})
+			return
+		}
 	}
 
 	updated := false
@@ -202,6 +257,10 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 			r.NegativeVotingDisabled = *req.NegativeVotingDisabled
 			updated = true
 		}
+		if req.VotingStart != nil {
+			r.VotingStart, r.VotingEnd = votingStart, votingEnd
+			updated = true
+		}
 		if req.CountdownTarget != nil {
 			// An empty string clears the countdown
 			r.CountdownTarget = countdown
@@ -210,8 +269,8 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 	})
 
 	if updated {
-		log.Printf("Admin updated settings: interval=%d max=%d paused=%v visibility=%s min_votes=%d negative_disabled=%v countdown=%v",
-			rt.CreditIntervalMinutes, rt.CreditMax, rt.VotingPaused, rt.VoteVisibilityMode, rt.MinVotesForRanking, rt.NegativeVotingDisabled, rt.CountdownTarget)
+		log.Printf("Admin updated settings: interval=%d max=%d paused=%v visibility=%s min_votes=%d negative_disabled=%v countdown=%v voting_start=%v voting_end=%v",
+			rt.CreditIntervalMinutes, rt.CreditMax, rt.VotingPaused, rt.VoteVisibilityMode, rt.MinVotesForRanking, rt.NegativeVotingDisabled, rt.CountdownTarget, rt.VotingStart, rt.VotingEnd)
 	}
 
 	if resumed {
@@ -227,7 +286,10 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 
 	// Broadcast settings change to all connected clients
 	if updated {
+		start, end := rt.FormatVotingWindow()
 		h.wsHub.BroadcastSettingsUpdate(&websocket.SettingsPayload{
+			VotingStart:            start,
+			VotingEnd:              end,
 			CreditIntervalMinutes:  rt.CreditIntervalMinutes,
 			CreditMax:              rt.CreditMax,
 			VotingPaused:           rt.VotingPaused,

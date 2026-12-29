@@ -162,6 +162,23 @@ describe('HeaderComponent', () => {
     });
   });
 
+  it('stops the credit timer outside the voting time and restarts it when it begins', () => {
+    setup({ user: { credits: 1, seconds_until_credit: 65 } });
+    const inSeconds = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+    ws.settingsUpdate$.next(settings({ voting_start: inSeconds(10), voting_end: inSeconds(3600) }));
+    fixture.detectChanges();
+    expect(countdown()).toBe('⏸');
+
+    tick(9000);
+    http.expectNone(`${API}/auth/me`);
+    expect(countdown()).toBe('⏸');
+
+    tick(1000);
+    http.expectOne(`${API}/auth/me`).flush({ user: makeCurrentUser({ credits: 1, seconds_until_credit: 600 }) });
+    fixture.detectChanges();
+    expect(countdown()).toBe('10:00');
+  });
+
   function settings(overrides: Partial<SettingsPayload> = {}): SettingsPayload {
     return {
       credit_interval_minutes: 10,

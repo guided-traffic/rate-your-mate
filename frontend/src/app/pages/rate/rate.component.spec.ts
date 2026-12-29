@@ -27,10 +27,13 @@ describe('RateComponent', () => {
     negativeVotingDisabled?: boolean;
     negativeVoteMaxPoints?: number;
     negativeVoteCost?: number;
+    votingStart?: string;
+    votingEnd?: string;
   }
 
   function setup({
     credits = 3, votingPaused = false, negativeVotingDisabled = false, negativeVoteMaxPoints = 1, negativeVoteCost = 3,
+    votingStart, votingEnd,
   }: Options = {}): void {
     localStorage.clear();
     localStorage.setItem(TOKEN_KEY, jwtExpiringIn(3600));
@@ -58,6 +61,7 @@ describe('RateComponent', () => {
     http.expectOne(`${API}/voting-status`).flush({
       voting_paused: votingPaused, negative_voting_disabled: negativeVotingDisabled,
       negative_vote_max_points: negativeVoteMaxPoints, negative_vote_cost: negativeVoteCost,
+      voting_start: votingStart, voting_end: votingEnd,
     });
     http.expectOne(`${API}/users/others`).flush({ users: [alice, bob] });
     http.expectOne(`${API}/achievements`).flush({ achievements: [pro, rager], positive: [pro], negative: [rager] });
@@ -234,6 +238,15 @@ describe('RateComponent', () => {
     choose('Alice', 'Pro Player');
     expect(submitButton().disabled).toBe(true);
     expect(submitButton().textContent).toContain('Voting pausiert');
+  });
+
+  it('blocks voting and names the voting time outside of it', () => {
+    setup({ votingStart: '2020-12-28T09:00:00', votingEnd: '2020-12-29T02:00:00' });
+    expect(el.querySelector('.paused-banner')!.textContent).toContain('28.12.2020, 09:00 bis 29.12.2020, 02:00 Uhr');
+
+    choose('Alice', 'Pro Player');
+    expect(submitButton().disabled).toBe(true);
+    expect(submitButton().textContent).toContain('Voting geschlossen');
   });
 
   describe('submitting', () => {

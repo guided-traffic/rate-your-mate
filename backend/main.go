@@ -87,6 +87,17 @@ func main() {
 	gameCacheRepo := repository.NewGameCacheRepository()
 	gameOwnerRepo := repository.NewGameOwnerRepository()
 	highlightedGameRepo := repository.NewHighlightedGameRepository()
+	settingsRepo := repository.NewSettingsRepository()
+
+	// Without the stored voting window voting would be open at any time, so a
+	// failure here must not go unnoticed
+	votingStart, votingEnd, err := settingsRepo.GetVotingWindow()
+	if err != nil {
+		log.Fatalf("Failed to load the voting window: %v", err)
+	}
+	cfg.UpdateRuntime(func(r *config.RuntimeSettings) {
+		r.VotingStart, r.VotingEnd = votingStart, votingEnd
+	})
 
 	// Initialize services
 	creditService := services.NewCreditService(cfg, userRepo)
@@ -109,7 +120,7 @@ func main() {
 	achievementHandler := handlers.NewAchievementHandler()
 	voteHandler := handlers.NewVoteHandler(voteRepo, userRepo, creditService, wsHub, cfg)
 	wsHandler := handlers.NewWebSocketHandler(wsHub, authHandler.GetJWTService(), userRepo)
-	settingsHandler := handlers.NewSettingsHandler(cfg, wsHub, userRepo, voteRepo)
+	settingsHandler := handlers.NewSettingsHandler(cfg, wsHub, userRepo, voteRepo, settingsRepo)
 	chatHandler := handlers.NewChatHandler(chatRepo, userRepo, wsHub)
 	gameHandler := handlers.NewGameHandler(gameService, imageCacheService, gameCacheRepo, highlightedGameRepo, userRepo, cfg, wsHub)
 

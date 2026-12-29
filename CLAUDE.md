@@ -37,6 +37,11 @@ every schema change needs a migration for **all three** dialects. SQL in the
 repositories is written with `?` placeholders; [conn.go](backend/database/conn.go)
 rebinds them to `$n` for PostgreSQL. Upserts branch on `database.IsMySQL()`.
 
+The voting window (from/to, outside of it no votes and no new credits) is stored in
+`app_settings` and loaded into the runtime settings in `main.go`. The frontend opens
+and closes voting on its own clock ([settings.service.ts](frontend/src/app/services/settings.service.ts));
+the backend checks every vote. All other admin settings are lost on a restart.
+
 Highlighted games (`highlighted_games`) are a table, not runtime state like the
 admin settings: every change of the pinned list restarts the backend.
 

@@ -615,3 +615,42 @@ func TestHighlightedGameRepository(t *testing.T) {
 		want("one removed", 5538620)
 	})
 }
+
+func TestSettingsRepositoryVotingWindow(t *testing.T) {
+	forEachDB(t, func(t *testing.T) {
+		repo := NewSettingsRepository()
+		want := func(step string, start, end time.Time) {
+			t.Helper()
+			gotStart, gotEnd, err := repo.GetVotingWindow()
+			if err != nil || !gotStart.Equal(start) || !gotEnd.Equal(end) {
+				t.Fatalf("%s: window = %v to %v, %v; want %v to %v", step, gotStart, gotEnd, err, start, end)
+			}
+		}
+		set := func(start, end time.Time) {
+			t.Helper()
+			if err := repo.SetVotingWindow(start, end); err != nil {
+				t.Fatalf("SetVotingWindow(%v, %v): %v", start, end, err)
+			}
+		}
+
+		want("empty", time.Time{}, time.Time{})
+
+		// The offset must not get lost on the way through the database.
+		cet := time.FixedZone("CET", 3600)
+		start, end := time.Date(2026, 12, 28, 9, 0, 0, 0, cet), time.Date(2026, 12, 29, 2, 0, 0, 0, cet)
+		set(start, end)
+		want("stored", start, end)
+		set(start, end.Add(time.Hour))
+		want("replaced", start, end.Add(time.Hour))
+		set(time.Time{}, time.Time{})
+		want("removed", time.Time{}, time.Time{})
+		set(time.Time{}, time.Time{})
+
+		if _, err := database.DB.Exec(`INSERT INTO app_settings (name, value) VALUES (?, ?)`, settingVotingWindow, "tomorrow"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := repo.GetVotingWindow(); err == nil {
+			t.Fatal("invalid stored window accepted")
+		}
+	})
+}

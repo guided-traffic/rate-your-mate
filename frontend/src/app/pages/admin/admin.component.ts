@@ -175,7 +175,15 @@ import { AdminPasswordService } from './admin-password.service';
                 <span class="status-icon">{{ votingPaused() ? '⏸️' : '▶️' }}</span>
                 <div class="status-text">
                   <h3>Voting Status</h3>
-                  <p>{{ votingPaused() ? 'Voting ist pausiert - niemand kann bewerten' : 'Voting ist aktiv' }}</p>
+                  <p>
+                    @if (votingPaused()) {
+                      Voting ist pausiert - niemand kann bewerten
+                    } @else if (outsideVotingWindow()) {
+                      Außerhalb der Votingzeit - niemand kann bewerten
+                    } @else {
+                      Voting ist aktiv
+                    }
+                  </p>
                 </div>
               </div>
               <button
@@ -216,6 +224,63 @@ import { AdminPasswordService } from './admin-password.service';
                   🚫 Negative Bewertungen deaktivieren
                 }
               </button>
+            </div>
+
+            <!-- Voting time of the LAN party -->
+            <div class="countdown-settings-card voting-window-card">
+              <h3>🗳️ Votingzeit der LAN-Party</h3>
+              <p class="action-description">
+                Bewertungen sind nur in diesem Zeitraum möglich, und nur in ihm entstehen neue Credits. Die Votingzeit
+                bleibt auch nach einem Neustart erhalten. Ohne Votingzeit ist das Voting jederzeit offen.
+              </p>
+              <div class="countdown-form">
+                <div class="countdown-inputs">
+                  <div class="input-group">
+                    <label for="votingStart">Beginn</label>
+                    <input
+                      type="datetime-local"
+                      id="votingStart"
+                      [(ngModel)]="votingStart"
+                      class="countdown-input"
+                    />
+                  </div>
+                  <div class="input-group">
+                    <label for="votingEnd">Ende</label>
+                    <input
+                      type="datetime-local"
+                      id="votingEnd"
+                      [(ngModel)]="votingEnd"
+                      class="countdown-input"
+                    />
+                  </div>
+                </div>
+                @if (votingWindow()) {
+                  <div class="current-countdown">
+                    <span class="countdown-icon">{{ outsideVotingWindow() ? '🔒' : '🟢' }}</span>
+                    <span>{{ votingWindowText() }} – {{ outsideVotingWindow() ? 'Voting ist geschlossen' : 'Voting läuft' }}</span>
+                  </div>
+                }
+                <div class="countdown-actions">
+                  <button
+                    (click)="saveVotingWindow()"
+                    [disabled]="updatingVotingWindow() || !votingStart || !votingEnd"
+                    class="save-countdown-btn"
+                  >
+                    @if (updatingVotingWindow()) {
+                      <span class="btn-spinner"></span>
+                    } @else {
+                      💾 Votingzeit speichern
+                    }
+                  </button>
+                  <button
+                    (click)="clearVotingWindow()"
+                    [disabled]="updatingVotingWindow() || !votingWindow()"
+                    class="clear-countdown-btn"
+                  >
+                    🗑️ Votingzeit löschen
+                  </button>
+                </div>
+              </div>
             </div>
 
             <!-- Countdown Settings -->
@@ -1752,6 +1817,14 @@ export class AdminComponent implements OnInit, AfterViewChecked {
   private countdownTargetSignal = signal<string | null>(null);
   hasCountdownTarget = () => this.countdownTargetSignal() !== null;
 
+  // Voting time of the LAN party; the form values are local times
+  votingStart = '';
+  votingEnd = '';
+  updatingVotingWindow = signal(false);
+  votingWindow = this.settingsService.votingWindow;
+  votingWindowText = this.settingsService.votingWindowText;
+  outsideVotingWindow = this.settingsService.outsideVotingWindow;
+
   // Player management
   allUsers = signal<AdminUserInfo[]>([]);
   bannedUsers = signal<BannedUser[]>([]);
@@ -1866,6 +1939,9 @@ export class AdminComponent implements OnInit, AfterViewChecked {
         this.originalCreditIntervalMinutes = settings.credit_interval_minutes;
         this.originalCreditMax = settings.credit_max;
         this.originalMinVotesForRanking = settings.min_votes_for_ranking;
+
+        this.votingStart = this.toLocalInput(settings.voting_start);
+        this.votingEnd = this.toLocalInput(settings.voting_end);
 
         // Load countdown target
         this.countdownTargetSignal.set(settings.countdown_target || null);
@@ -2192,6 +2268,50 @@ export class AdminComponent implements OnInit, AfterViewChecked {
   isCurrentUser(user: AdminUserInfo): boolean {
     const currentUser = this.authService.user();
     return currentUser !== null && currentUser.id === user.id;
+  }
+
+  /** RFC3339 to the value of a datetime-local input (YYYY-MM-DDTHH:mm, local time). */
+  private toLocalInput(time?: string | null): string {
+    if (!time) return '';
+    const d = new Date(time);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  saveVotingWindow(): void {
+    if (!this.votingStart || !this.votingEnd) return;
+    const start = new Date(this.votingStart);
+    const end = new Date(this.votingEnd);
+    if (end <= start) {
+      this.notifications.error('❌ Fehler', 'Das Ende der Votingzeit muss nach dem Beginn liegen');
+      return;
+    }
+    this.updateVotingWindow(start.toISOString(), end.toISOString(), () =>
+      this.notifications.success('🗳️ Votingzeit gespeichert', this.votingWindowText()));
+  }
+
+  clearVotingWindow(): void {
+    if (!confirm('Votingzeit löschen? Das Voting ist dann jederzeit offen.')) return;
+    this.updateVotingWindow('', '', () => {
+      this.votingStart = '';
+      this.votingEnd = '';
+      this.notifications.success('🗑️ Votingzeit gelöscht', 'Das Voting ist nicht mehr zeitlich begrenzt');
+    });
+  }
+
+  private updateVotingWindow(start: string, end: string, done: () => void): void {
+    this.updatingVotingWindow.set(true);
+    this.settingsService.updateSettings({ voting_start: start, voting_end: end }).subscribe({
+      next: () => {
+        this.updatingVotingWindow.set(false);
+        done();
+      },
+      error: (err) => {
+        console.error('Failed to update voting window:', err);
+        this.updatingVotingWindow.set(false);
+        this.notifications.error('❌ Fehler', 'Votingzeit konnte nicht gespeichert werden');
+      }
+    });
   }
 
   // Countdown management methods

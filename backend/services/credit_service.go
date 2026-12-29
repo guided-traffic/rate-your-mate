@@ -24,7 +24,8 @@ func NewCreditService(cfg *config.Config, userRepo *repository.UserRepository) *
 
 // CalculateAndUpdateCredits calculates new credits based on time elapsed and updates the user
 // Returns the updated credit count
-// Note: When voting is paused, no new credits are generated
+// Note: No new credits are generated while voting is paused, and time outside
+// the voting window does not count
 func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error) {
 	rt := s.cfg.Runtime()
 
@@ -35,8 +36,13 @@ func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error
 
 	now := time.Now()
 
-	// Calculate time elapsed since last credit was given
-	elapsed := now.Sub(user.LastCreditAt)
+	// Calculate time elapsed since last credit was given, inside the voting window
+	countFrom := creditClockStart(rt, user)
+	countTo := now
+	if rt.HasVotingWindow() && countTo.After(rt.VotingEnd) {
+		countTo = rt.VotingEnd
+	}
+	elapsed := countTo.Sub(countFrom)
 	intervalDuration := time.Duration(rt.CreditIntervalMinutes) * time.Minute
 
 	// Calculate how many new credits should be added
@@ -58,7 +64,7 @@ func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error
 	creditsActuallyAdded := totalCredits - user.Credits
 	if creditsActuallyAdded > 0 || totalCredits == rt.CreditMax {
 		// Move last_credit_at forward
-		newLastCreditAt := user.LastCreditAt.Add(time.Duration(newCredits) * intervalDuration)
+		newLastCreditAt := countFrom.Add(time.Duration(newCredits) * intervalDuration)
 
 		// Don't set it to the future
 		if newLastCreditAt.After(now) {
@@ -77,14 +83,23 @@ func (s *CreditService) CalculateAndUpdateCredits(user *models.User) (int, error
 	return totalCredits, nil
 }
 
+// creditClockStart returns when the interval towards the user's next credit
+// began: at their last credit, but not before the voting window opened.
+func creditClockStart(rt config.RuntimeSettings, user *models.User) time.Time {
+	if rt.HasVotingWindow() && user.LastCreditAt.Before(rt.VotingStart) {
+		return rt.VotingStart
+	}
+	return user.LastCreditAt
+}
+
 // GetTimeUntilNextCredit returns the duration until the user earns their next credit
 // Returns 0 if the user is at max credits
-// Returns -1 if voting is paused (credit generation is disabled)
+// Returns -1 if voting is paused or the voting window is over (credit generation is disabled)
 func (s *CreditService) GetTimeUntilNextCredit(user *models.User) time.Duration {
 	rt := s.cfg.Runtime()
 
 	// If voting is paused, credit generation is disabled
-	if rt.VotingPaused {
+	if rt.VotingPaused || (rt.HasVotingWindow() && !time.Now().Before(rt.VotingEnd)) {
 		return -1
 	}
 
@@ -93,7 +108,7 @@ func (s *CreditService) GetTimeUntilNextCredit(user *models.User) time.Duration 
 	}
 
 	intervalDuration := time.Duration(rt.CreditIntervalMinutes) * time.Minute
-	nextCreditAt := user.LastCreditAt.Add(intervalDuration)
+	nextCreditAt := creditClockStart(rt, user).Add(intervalDuration)
 
 	remaining := time.Until(nextCreditAt)
 	if remaining < 0 {

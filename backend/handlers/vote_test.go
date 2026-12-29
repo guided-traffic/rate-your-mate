@@ -108,6 +108,26 @@ func TestCreateVoteRejections(t *testing.T) {
 			errorMsg: "Voting is currently paused by admin",
 		},
 		{
+			name: "before the voting window",
+			cfg: func(c *config.Config) {
+				c.VotingStart, c.VotingEnd = time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
+			},
+			credits:  5,
+			body:     func(_, bob *models.User) any { return voteBody(bob.ID, "pro-player") },
+			status:   http.StatusForbidden,
+			errorMsg: "Voting is closed outside the voting time",
+		},
+		{
+			name: "after the voting window",
+			cfg: func(c *config.Config) {
+				c.VotingStart, c.VotingEnd = time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour)
+			},
+			credits:  5,
+			body:     func(_, bob *models.User) any { return voteBody(bob.ID, "pro-player") },
+			status:   http.StatusForbidden,
+			errorMsg: "Voting is closed outside the voting time",
+		},
+		{
 			name:     "malformed JSON",
 			credits:  5,
 			body:     func(_, _ *models.User) any { return `{"to_user_id":` },

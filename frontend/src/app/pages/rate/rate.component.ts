@@ -22,7 +22,15 @@ import { Achievement } from '../../models/achievement.model';
         <p class="page-subtitle">Wähle einen Spieler und ein Achievement aus</p>
       </div>
 
-      @if (votingPaused()) {
+      @if (outsideVotingWindow()) {
+        <div class="paused-banner">
+          <span class="paused-icon">🕒</span>
+          <div class="paused-text">
+            <strong>Voting ist geschlossen</strong>
+            <p>Bewertungen sind nur während der Votingzeit möglich: {{ votingWindowText() }}.</p>
+          </div>
+        </div>
+      } @else if (votingPaused()) {
         <div class="paused-banner">
           <span class="paused-icon">⏸️</span>
           <div class="paused-text">
@@ -235,12 +243,14 @@ import { Achievement } from '../../models/achievement.model';
 
             <button
               class="btn btn-primary btn-lg"
-              [disabled]="submitting() || auth.credits() < voteCost() || votingPaused()"
+              [disabled]="submitting() || auth.credits() < voteCost() || votingClosed()"
               (click)="submitVote()"
             >
               @if (submitting()) {
                 <div class="spinner"></div>
                 Wird gesendet...
+              } @else if (outsideVotingWindow()) {
+                Voting geschlossen
               } @else if (votingPaused()) {
                 Voting pausiert
               } @else if (auth.credits() < voteCost()) {
@@ -737,6 +747,11 @@ export class RateComponent implements OnInit {
 
   // Expose votingPaused from SettingsService
   votingPaused = this.settingsService.votingPaused;
+
+  // Voting time of the LAN party
+  outsideVotingWindow = this.settingsService.outsideVotingWindow;
+  votingWindowText = this.settingsService.votingWindowText;
+  votingClosed = this.settingsService.votingClosed;
 
   // Expose negativeVotingDisabled from SettingsService
   negativeVotingDisabled = this.settingsService.negativeVotingDisabled;

@@ -11,6 +11,8 @@ export interface VotingStatusResponse {
   negative_vote_max_points: number;
   negative_vote_cost: number; // credits per point
   countdown_target?: string | null; // RFC3339 formatted time, null if not set
+  voting_start?: string | null; // RFC3339, null if voting is not limited to a time window
+  voting_end?: string | null;
 }
 
 export interface AdminPasswordRequiredResponse {
@@ -45,6 +47,15 @@ export interface KickBanResponse {
   username: string;
 }
 
+/** Voting is possible from start (inclusive) to end (exclusive), as RFC3339. */
+export interface VotingWindow {
+  start: string;
+  end: string;
+}
+
+/** Longest delay setTimeout can handle; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 @Injectable({
   providedIn: 'root'
 })
@@ -74,6 +85,33 @@ export class SettingsService {
   private countdownTargetSignal = signal<string | null>(null);
   readonly countdownTarget = this.countdownTargetSignal.asReadonly();
 
+  // Voting time of the LAN party, null if voting is always possible
+  private votingWindowSignal = signal<VotingWindow | null>(null);
+  readonly votingWindow = this.votingWindowSignal.asReadonly();
+  private votingWindowTimer?: ReturnType<typeof setTimeout>;
+  // Updated whenever the window changes, opens or closes
+  private votingWindowNow = signal(Date.now());
+
+  readonly outsideVotingWindow = computed(() => {
+    const window = this.votingWindowSignal();
+    if (!window) return false;
+    const now = this.votingWindowNow();
+    return now < Date.parse(window.start) || now >= Date.parse(window.end);
+  });
+
+  /** Nobody can vote, and no credits are earned. */
+  readonly votingClosed = computed(() => this.votingPausedSignal() || this.outsideVotingWindow());
+
+  /** The voting time for display, e.g. "28.12.2026, 09:00 bis 29.12.2026, 02:00 Uhr". */
+  readonly votingWindowText = computed(() => {
+    const window = this.votingWindowSignal();
+    if (!window) return '';
+    const format = (time: string) => new Date(time).toLocaleString('de-DE', {
+      day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+    return `${format(window.start)} bis ${format(window.end)} Uhr`;
+  });
+
   constructor(private http: HttpClient) {
     // Load voting status on service init
     this.loadVotingStatus();
@@ -88,6 +126,7 @@ export class SettingsService {
         this.negativeVoteMaxPointsSignal.set(response.negative_vote_max_points ?? 1);
         this.negativeVoteCostSignal.set(response.negative_vote_cost ?? 3);
         this.countdownTargetSignal.set(response.countdown_target || null);
+        this.setVotingWindow(response.voting_start, response.voting_end);
       },
       error: (err) => {
         console.error('Failed to load voting status:', err);
@@ -117,6 +156,7 @@ export class SettingsService {
         this.votingPausedSignal.set(settings.voting_paused);
         this.negativeVotingDisabledSignal.set(settings.negative_voting_disabled);
         this.countdownTargetSignal.set(settings.countdown_target || null);
+        this.setVotingWindow(settings.voting_start, settings.voting_end);
       })
     );
   }
@@ -128,6 +168,7 @@ export class SettingsService {
         this.votingPausedSignal.set(settings.voting_paused);
         this.negativeVotingDisabledSignal.set(settings.negative_voting_disabled);
         this.countdownTargetSignal.set(settings.countdown_target || null);
+        this.setVotingWindow(settings.voting_start, settings.voting_end);
       })
     );
   }
@@ -165,6 +206,24 @@ export class SettingsService {
     return this.http.post<KickBanResponse>(`${environment.apiUrl}/admin/users/unban/${steamId}`, {}, this.adminPassword.options());
   }
 
+  private setVotingWindow(start?: string | null, end?: string | null): void {
+    this.votingWindowSignal.set(start && end ? { start, end } : null);
+    this.watchVotingWindow();
+  }
+
+  // Re-evaluates outsideVotingWindow now and when the window opens or closes
+  private watchVotingWindow(): void {
+    clearTimeout(this.votingWindowTimer);
+    const now = Date.now();
+    this.votingWindowNow.set(now);
+    const window = this.votingWindowSignal();
+    if (!window) return;
+    const next = [Date.parse(window.start), Date.parse(window.end)].find(time => time > now);
+    if (next !== undefined) {
+      this.votingWindowTimer = setTimeout(() => this.watchVotingWindow(), Math.min(next - now, MAX_TIMEOUT_MS));
+    }
+  }
+
   // Called by WebSocket service when settings are updated
   applySettingsUpdate(settings: Partial<Settings>): void {
     if (settings.voting_paused !== undefined) {
@@ -175,6 +234,9 @@ export class SettingsService {
     }
     if (settings.countdown_target !== undefined) {
       this.countdownTargetSignal.set(settings.countdown_target || null);
+    }
+    if (settings.voting_start !== undefined && settings.voting_end !== undefined) {
+      this.setVotingWindow(settings.voting_start, settings.voting_end);
     }
     const current = this.settings();
     if (current) {

@@ -27,6 +27,8 @@ export interface SettingsPayload {
   vote_visibility_mode: 'user_choice' | 'all_secret' | 'all_public';
   negative_voting_disabled: boolean;
   countdown_target?: string | null;
+  voting_start?: string | null;
+  voting_end?: string | null;
 }
 
 export interface CreditActionPayload {

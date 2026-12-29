@@ -131,6 +131,66 @@ describe('SettingsService', () => {
     });
   });
 
+  describe('voting window', () => {
+    const start = '2026-12-28T09:00:00+01:00';
+    const end = '2026-12-29T02:00:00+01:00';
+    const at = (time: string) => vi.setSystemTime(new Date(time));
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('does not limit voting without a window', () => {
+      flushVotingStatus({ voting_paused: false, negative_voting_disabled: false });
+      expect(service.votingWindow()).toBeNull();
+      expect(service.outsideVotingWindow()).toBe(false);
+      expect(service.votingClosed()).toBe(false);
+      expect(service.votingWindowText()).toBe('');
+    });
+
+    it('opens at the start and closes at the end without a reload', () => {
+      at('2026-12-28T08:59:00+01:00');
+      flushVotingStatus({ voting_paused: false, negative_voting_disabled: false, voting_start: start, voting_end: end });
+      expect(service.votingClosed()).toBe(true);
+
+      vi.advanceTimersByTime(60_000);
+      expect(service.votingClosed()).toBe(false);
+
+      vi.advanceTimersByTime(17 * 3600_000 - 1);
+      expect(service.votingClosed()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(service.votingClosed()).toBe(true);
+    });
+
+    it('waits for a start further away than setTimeout can count', () => {
+      at('2026-10-01T09:00:00+01:00');
+      flushVotingStatus({ voting_paused: false, negative_voting_disabled: false, voting_start: start, voting_end: end });
+
+      vi.advanceTimersByTime(87 * 24 * 3600_000);
+      expect(service.outsideVotingWindow()).toBe(true);
+      vi.advanceTimersByTime(24 * 3600_000);
+      expect(service.outsideVotingWindow()).toBe(false);
+    });
+
+    it('follows WebSocket updates; an update without the window keeps it', () => {
+      at('2026-12-29T10:00:00+01:00');
+      flushVotingStatus({ voting_paused: false, negative_voting_disabled: false });
+
+      service.applySettingsUpdate({ voting_start: start, voting_end: end });
+      expect(service.outsideVotingWindow()).toBe(true);
+      service.applySettingsUpdate({ voting_paused: false });
+      expect(service.outsideVotingWindow()).toBe(true);
+      service.applySettingsUpdate({ voting_start: null, voting_end: null });
+      expect(service.outsideVotingWindow()).toBe(false);
+    });
+
+    it('is closed while paused inside the window', () => {
+      at('2026-12-28T12:00:00+01:00');
+      flushVotingStatus({ voting_paused: true, negative_voting_disabled: false, voting_start: start, voting_end: end });
+      expect(service.outsideVotingWindow()).toBe(false);
+      expect(service.votingClosed()).toBe(true);
+    });
+  });
+
   describe('endpoints', () => {
     beforeEach(() => flushVotingStatus({ voting_paused: false, negative_voting_disabled: false }));
 

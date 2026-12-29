@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -48,6 +49,12 @@ func (h *VoteHandler) Create(c *gin.Context) {
 	if rt.VotingPaused {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "Voting is currently paused by admin",
+		})
+		return
+	}
+	if !rt.InVotingWindow(time.Now()) {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Voting is closed outside the voting time",
 		})
 		return
 	}

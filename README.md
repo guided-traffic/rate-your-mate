@@ -99,6 +99,10 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 
 Alle verfügbaren Optionen findest du in der [values.yaml](helm/rate-your-mate/values.yaml).
 
+### 🗳️ Votingzeit der LAN-Party
+
+Im Admin-Panel lässt sich unter „Votingzeit der LAN-Party“ ein Zeitraum mit Beginn und Ende eintragen. Nur in diesem Zeitraum nimmt das Backend Bewertungen an, und nur in ihm entstehen neue Credits. Die Votingzeit liegt in der Datenbank und gilt auch nach einem Neustart oder Update. Ohne Votingzeit ist das Voting jederzeit offen. Die übrigen Einstellungen des Admin-Panels, auch die Voting-Pause, starten nach einem Neustart wieder mit den Werten des Deployments.
+
 ### 🚫 Spieler per Deployment sperren
 
 Steam IDs in `backend.env.BANNED_STEAM_IDS` können sich nicht anmelden – auch bei einer frischen Installation mit leerer Datenbank. Der Bann wird beim Login und bei jedem API-/WebSocket-Request geprüft; Tokens, die vor dem Bann ausgestellt wurden, werden nach dem Rollout abgelehnt. Er hat Vorrang vor `ADMIN_STEAM_IDS` und lässt sich nicht über das Admin-Panel aufheben (Admin-Bans aus dem Panel liegen weiterhin in der Datenbank und gelten ebenfalls sofort für bereits ausgestellte Tokens).

@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, signal, computed, effect, HostListener, ElementRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, signal, computed, effect, untracked, HostListener, ElementRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
@@ -749,8 +749,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   // Progress percentage for the charging credit (0-100)
   chargeProgress = computed(() => {
-    // No progress animation when voting is paused
-    if (this.settingsService.votingPaused()) return 0;
+    // No progress animation when voting is paused or outside the voting time
+    if (this.settingsService.votingClosed()) return 0;
     const seconds = this.secondsUntilCredit();
     const intervalSeconds = this.creditIntervalSeconds();
     if (seconds <= 0 || this.auth.credits() >= this.maxCredits()) return 0;
@@ -760,8 +760,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   // Formatted countdown display (m:ss or -:-- or ⏸ when paused)
   countdownDisplay = computed(() => {
-    // When voting is paused, credit generation is also paused
-    if (this.settingsService.votingPaused()) {
+    // While nobody can vote, credit generation is also paused
+    if (this.settingsService.votingClosed()) {
       return '⏸';
     }
     if (this.auth.credits() >= this.maxCredits()) {
@@ -783,6 +783,17 @@ export class HeaderComponent implements OnInit, OnDestroy {
       if (user && user.seconds_until_credit !== undefined) {
         this.secondsUntilCredit.set(user.seconds_until_credit);
       }
+    });
+
+    // The credit timer stands still outside the voting time; when the voting
+    // time begins, get its current value from the backend
+    let wasOutside = false;
+    effect(() => {
+      const outside = this.settingsService.outsideVotingWindow();
+      if (wasOutside && !outside) {
+        untracked(() => this.auth.refreshUser());
+      }
+      wasOutside = outside;
     });
   }
 
@@ -905,8 +916,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private initCreditTimer(): void {
     // Update every second
     this.timerSubscription = interval(1000).subscribe(() => {
-      // Skip credit generation when voting is paused
-      if (this.settingsService.votingPaused()) {
+      // Skip credit generation when voting is paused or outside the voting time
+      if (this.settingsService.votingClosed()) {
         return;
       }
 

@@ -74,6 +74,8 @@ type SettingsPayload struct {
 	CreditIntervalMinutes  int     `json:"credit_interval_minutes"`
 	CreditMax              int     `json:"credit_max"`
 	VotingPaused           bool    `json:"voting_paused"`
+	VotingStart            *string `json:"voting_start"` // RFC3339; null (always sent) if there is no voting window
+	VotingEnd              *string `json:"voting_end"`
 	VoteVisibilityMode     string  `json:"vote_visibility_mode"`       // "user_choice", "all_secret", "all_public"
 	NegativeVotingDisabled bool    `json:"negative_voting_disabled"`   // When true, negative achievements cannot be voted
 	CountdownTarget        *string `json:"countdown_target,omitempty"` // RFC3339 formatted time, null if not set

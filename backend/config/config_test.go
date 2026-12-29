@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestBannedSteamIDsFromEnv(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-secret")
@@ -101,5 +104,27 @@ func TestCreditAndNegativeVoteSettings(t *testing.T) {
 			t.Errorf("%q/%q: got %d/%d, want %d/%d", tc.points, tc.cost,
 				cfg.NegativeVoteMaxPoints, cfg.NegativeVoteCost, tc.wantPoints, tc.wantCost)
 		}
+	}
+}
+
+func TestInVotingWindow(t *testing.T) {
+	start := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 29, 1, 0, 0, 0, time.UTC)
+	r := RuntimeSettings{VotingStart: start, VotingEnd: end}
+	for _, tc := range []struct {
+		now  time.Time
+		want bool
+	}{
+		{start.Add(-time.Second), false},
+		{start, true},
+		{end.Add(-time.Second), true},
+		{end, false},
+	} {
+		if got := r.InVotingWindow(tc.now); got != tc.want {
+			t.Errorf("InVotingWindow(%v) = %v, want %v", tc.now, got, tc.want)
+		}
+	}
+	if !(RuntimeSettings{}).InVotingWindow(start) {
+		t.Error("without a window voting must always be possible")
 	}
 }

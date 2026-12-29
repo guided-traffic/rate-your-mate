@@ -178,7 +178,7 @@ func buildRouter(env *testEnv) *gin.Engine {
 	achievementHandler := NewAchievementHandler()
 	voteHandler := NewVoteHandler(env.votes, env.users, env.credits, env.hub, cfg)
 	wsHandler := NewWebSocketHandler(env.hub, env.authH.GetJWTService(), env.users)
-	settingsHandler := NewSettingsHandler(cfg, env.hub, env.users, env.votes)
+	settingsHandler := NewSettingsHandler(cfg, env.hub, env.users, env.votes, repository.NewSettingsRepository())
 	chatHandler := NewChatHandler(env.chats, env.users, env.hub)
 	gameHandler := NewGameHandler(env.games, env.images, env.cache, repository.NewHighlightedGameRepository(), env.users, cfg, env.hub)
 

@@ -95,10 +95,13 @@ func (s *CountdownService) checkCountdown() {
 		}
 
 		// Broadcast settings update
+		votingStart, votingEnd := rt.FormatVotingWindow()
 		s.wsHub.BroadcastSettingsUpdate(&websocket.SettingsPayload{
 			CreditIntervalMinutes:  rt.CreditIntervalMinutes,
 			CreditMax:              rt.CreditMax,
 			VotingPaused:           rt.VotingPaused,
+			VotingStart:            votingStart,
+			VotingEnd:              votingEnd,
 			VoteVisibilityMode:     rt.VoteVisibilityMode,
 			NegativeVotingDisabled: rt.NegativeVotingDisabled,
 			CountdownTarget:        nil, // Countdown has expired

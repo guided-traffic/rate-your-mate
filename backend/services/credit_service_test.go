@@ -185,3 +185,47 @@ func TestVoteCost(t *testing.T) {
 		}
 	}
 }
+
+// Only time inside the voting window earns credits, whenever the balance is
+// calculated.
+func TestCreditsOnlyAccrueInVotingWindow(t *testing.T) {
+	const h = time.Hour
+	cases := []struct {
+		name             string
+		last, start, end time.Duration // relative to now
+		wantCredits      int
+		wantLast         time.Duration
+		wantNext         time.Duration // -1: no further credits
+	}{
+		{"before the window", -5 * h, h, 2 * h, 0, -5 * h, h + interval},
+		{"last credit before the window opened", -5 * h, -25 * time.Minute, h, 2, -5 * time.Minute, 5 * time.Minute},
+		{"last credit inside the window", -15 * time.Minute, -h, h, 1, -5 * time.Minute, 5 * time.Minute},
+		{"window over, last interval counts up to the end", -2*h - 25*time.Minute, -5 * h, -2 * h, 2, -2*h - 5*time.Minute, -1},
+		{"last credit after the window", -h, -5 * h, -2 * h, 0, -h, -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now().Truncate(time.Second)
+			svc, repo := newCreditFixture(t, func(c *config.Config) {
+				c.VotingStart, c.VotingEnd = now.Add(tc.start), now.Add(tc.end)
+			})
+			u := creditUser(t, repo, 0, now.Add(tc.last))
+
+			// The second call must not hand out anything again.
+			for i := 0; i < 2; i++ {
+				got, err := svc.CalculateAndUpdateCredits(stored(t, repo, u.ID))
+				if err != nil || got != tc.wantCredits {
+					t.Fatalf("call %d: credits = %d, %v; want %d", i+1, got, err, tc.wantCredits)
+				}
+			}
+			s := stored(t, repo, u.ID)
+			if !s.LastCreditAt.Equal(now.Add(tc.wantLast)) {
+				t.Fatalf("last_credit_at = %v, want %v", s.LastCreditAt, now.Add(tc.wantLast))
+			}
+			next := svc.GetTimeUntilNextCredit(s)
+			if d := next - tc.wantNext; (tc.wantNext == -1 && next != -1) || d > 0 || d < -5*time.Second {
+				t.Fatalf("next credit in %v, want %v", next, tc.wantNext)
+			}
+		})
+	}
+}

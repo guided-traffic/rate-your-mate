@@ -119,7 +119,7 @@ func TestBroadcastsReachEveryClient(t *testing.T) {
 			MessageTypeVoteInvalidation, `{"is_invalidated":true,"vote_id":7}`},
 		{"settings", func(h *Hub) {
 			h.BroadcastSettingsUpdate(&SettingsPayload{CreditIntervalMinutes: 5, CreditMax: 9, VotingPaused: true, VoteVisibilityMode: "all_public", CountdownTarget: &countdown})
-		}, MessageTypeSettingsUpdate, `{"credit_interval_minutes":5,"credit_max":9,"voting_paused":true,"vote_visibility_mode":"all_public","negative_voting_disabled":false,"countdown_target":"2026-12-24T18:00:00Z"}`},
+		}, MessageTypeSettingsUpdate, `{"credit_interval_minutes":5,"credit_max":9,"voting_paused":true,"voting_start":null,"voting_end":null,"vote_visibility_mode":"all_public","negative_voting_disabled":false,"countdown_target":"2026-12-24T18:00:00Z"}`},
 		{"credits reset", func(h *Hub) { h.BroadcastCreditsReset() },
 			MessageTypeCreditsReset, `{"message":"Alle Credits wurden zurückgesetzt"}`},
 		{"credits given", func(h *Hub) { h.BroadcastCreditsGiven() },
