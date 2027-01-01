@@ -14,16 +14,18 @@ type CountdownService struct {
 	cfg      *config.Config
 	wsHub    *websocket.Hub
 	userRepo *repository.UserRepository
+	settings *repository.SettingsRepository
 	ticker   *time.Ticker
 	done     chan bool
 }
 
 // NewCountdownService creates a new countdown service
-func NewCountdownService(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository) *CountdownService {
+func NewCountdownService(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, settings *repository.SettingsRepository) *CountdownService {
 	return &CountdownService{
 		cfg:      cfg,
 		wsHub:    wsHub,
 		userRepo: userRepo,
+		settings: settings,
 		done:     make(chan bool),
 	}
 }
@@ -68,7 +70,10 @@ func (s *CountdownService) checkCountdown() {
 			return
 		}
 		expired, target = true, r.CountdownTarget
-		if r.VotingPaused {
+		// Only a pause from before the target waits for this countdown. A
+		// COUNTDOWN_TARGET in the past expires again on every start and must
+		// not lift a pause that an admin set later.
+		if r.VotingPaused && !r.VotingPausedAt.After(r.CountdownTarget) {
 			unpaused, pausedAt = true, r.VotingPausedAt
 			r.VotingPaused = false
 			r.VotingPausedAt = time.Time{}
@@ -78,9 +83,13 @@ func (s *CountdownService) checkCountdown() {
 	if !expired {
 		return
 	}
-	log.Printf("Countdown expired at %v - lifting voting pause", target)
+	log.Printf("Countdown expired at %v (voting pause lifted: %v)", target, unpaused)
 
 	if unpaused {
+		if err := s.settings.SetVotingPausedAt(time.Time{}); err != nil {
+			log.Printf("Warning: Failed to store the end of the voting pause: %v", err)
+		}
+
 		// Shift credit timers if voting was paused
 		if !pausedAt.IsZero() {
 			pauseDuration := time.Since(pausedAt)

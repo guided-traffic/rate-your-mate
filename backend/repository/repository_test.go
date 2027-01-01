@@ -654,3 +654,35 @@ func TestSettingsRepositoryVotingWindow(t *testing.T) {
 		}
 	})
 }
+
+func TestSettingsRepositoryPauseAndVisibility(t *testing.T) {
+	forEachDB(t, func(t *testing.T) {
+		repo := NewSettingsRepository()
+		want := func(step string, pausedAt time.Time, mode string) {
+			t.Helper()
+			gotPausedAt, err := repo.GetVotingPausedAt()
+			if err != nil || !gotPausedAt.Equal(pausedAt) {
+				t.Fatalf("%s: paused at %v, %v; want %v", step, gotPausedAt, err, pausedAt)
+			}
+			if gotMode, err := repo.GetVoteVisibilityMode(); err != nil || gotMode != mode {
+				t.Fatalf("%s: mode %q, %v; want %q", step, gotMode, err, mode)
+			}
+		}
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		want("empty", time.Time{}, "")
+		pausedAt := time.Date(2026, 12, 28, 23, 18, 32, 0, time.FixedZone("CET", 3600))
+		must(repo.SetVotingPausedAt(pausedAt))
+		want("paused", pausedAt, "")
+		must(repo.SetVoteVisibilityMode("all_secret"))
+		must(repo.SetVoteVisibilityMode("all_public"))
+		want("both", pausedAt, "all_public")
+		must(repo.SetVotingPausedAt(time.Time{}))
+		want("resumed", time.Time{}, "all_public")
+	})
+}

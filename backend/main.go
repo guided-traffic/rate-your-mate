@@ -89,15 +89,11 @@ func main() {
 	highlightedGameRepo := repository.NewHighlightedGameRepository()
 	settingsRepo := repository.NewSettingsRepository()
 
-	// Without the stored voting window voting would be open at any time, so a
-	// failure here must not go unnoticed
-	votingStart, votingEnd, err := settingsRepo.GetVotingWindow()
-	if err != nil {
-		log.Fatalf("Failed to load the voting window: %v", err)
+	// Without the stored settings voting could be open although an admin closed
+	// it, or show names that should be hidden, so a failure must not go unnoticed
+	if err := services.RestoreSettings(cfg, settingsRepo); err != nil {
+		log.Fatalf("Failed to load the stored admin settings: %v", err)
 	}
-	cfg.UpdateRuntime(func(r *config.RuntimeSettings) {
-		r.VotingStart, r.VotingEnd = votingStart, votingEnd
-	})
 
 	// Initialize services
 	creditService := services.NewCreditService(cfg, userRepo)
@@ -105,7 +101,7 @@ func main() {
 	avatarCacheService := services.NewAvatarCacheService(cfg.BackendURL)
 	gameMetadataService := services.NewGameMetadataService(cfg.GameMetadataPath)
 	gameService := services.NewGameService(cfg, userRepo, gameCacheRepo, gameOwnerRepo, imageCacheService, gameMetadataService)
-	countdownService := services.NewCountdownService(cfg, wsHub, userRepo)
+	countdownService := services.NewCountdownService(cfg, wsHub, userRepo, settingsRepo)
 
 	// Start countdown watcher
 	countdownService.Start()

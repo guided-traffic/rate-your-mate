@@ -39,11 +39,19 @@ func TestCountdownExpiryLiftsPauseAndShiftsCredits(t *testing.T) {
 		VotingPausedAt:        time.Now().Add(-10 * time.Minute),
 		CountdownTarget:       time.Now().Add(-time.Second),
 	}
+	settings := repository.NewSettingsRepository()
+	if err := settings.SetVotingPausedAt(cfg.VotingPausedAt); err != nil {
+		t.Fatal(err)
+	}
 	hub, ws := runningHub(t)
-	NewCountdownService(cfg, hub, repo).checkCountdown()
+	NewCountdownService(cfg, hub, repo, repository.NewSettingsRepository()).checkCountdown()
 
 	if cfg.VotingPaused || !cfg.VotingPausedAt.IsZero() || !cfg.CountdownTarget.IsZero() {
 		t.Fatalf("after expiry: paused=%v pausedAt=%v target=%v", cfg.VotingPaused, cfg.VotingPausedAt, cfg.CountdownTarget)
+	}
+
+	if at, err := settings.GetVotingPausedAt(); err != nil || !at.IsZero() {
+		t.Fatalf("pause still stored: %v, %v", at, err)
 	}
 
 	p := settingsPayload(t, ws.next(string(websocket.MessageTypeSettingsUpdate)))
@@ -77,7 +85,7 @@ func TestCountdownNoOps(t *testing.T) {
 			initDB(t)
 			hub, ws := runningHub(t)
 			cfg := &config.Config{VotingPaused: true, CountdownTarget: tc.target}
-			NewCountdownService(cfg, hub, repository.NewUserRepository()).checkCountdown()
+			NewCountdownService(cfg, hub, repository.NewUserRepository(), repository.NewSettingsRepository()).checkCountdown()
 			if r := cfg.Runtime(); !r.VotingPaused || r.CountdownTarget.IsZero() == tc.wantTarget {
 				t.Fatalf("paused=%v target=%v", r.VotingPaused, r.CountdownTarget)
 			}
@@ -91,7 +99,7 @@ func TestCountdownExpiryWithoutPause(t *testing.T) {
 	initDB(t)
 	hub, ws := runningHub(t)
 	cfg := &config.Config{CountdownTarget: time.Now().Add(-time.Minute)}
-	NewCountdownService(cfg, hub, repository.NewUserRepository()).checkCountdown()
+	NewCountdownService(cfg, hub, repository.NewUserRepository(), repository.NewSettingsRepository()).checkCountdown()
 	if !cfg.CountdownTarget.IsZero() || cfg.VotingPaused {
 		t.Fatalf("target=%v paused=%v", cfg.CountdownTarget, cfg.VotingPaused)
 	}
@@ -104,7 +112,7 @@ func TestCountdownWatcher(t *testing.T) {
 	initDB(t)
 	hub, ws := runningHub(t)
 	cfg := &config.Config{VotingPaused: true, CountdownTarget: time.Now().Add(-time.Millisecond)}
-	svc := NewCountdownService(cfg, hub, repository.NewUserRepository())
+	svc := NewCountdownService(cfg, hub, repository.NewUserRepository(), repository.NewSettingsRepository())
 
 	svc.Start()
 	p := settingsPayload(t, ws.next(string(websocket.MessageTypeSettingsUpdate)))
@@ -117,4 +125,30 @@ func TestCountdownWatcher(t *testing.T) {
 	if cfg.VotingPaused || !cfg.CountdownTarget.IsZero() {
 		t.Fatalf("paused=%v target=%v", cfg.VotingPaused, cfg.CountdownTarget)
 	}
+}
+
+// A COUNTDOWN_TARGET in the past expires again on every start. It must not
+// lift a pause that was set after it, or no pause would survive a restart.
+func TestExpiredCountdownKeepsLaterPause(t *testing.T) {
+	initDB(t)
+	settings := repository.NewSettingsRepository()
+	pausedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := settings.SetVotingPausedAt(pausedAt); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{CountdownTarget: time.Now().Add(-24 * time.Hour)}
+	if err := RestoreSettings(cfg, settings); err != nil {
+		t.Fatal(err)
+	}
+
+	hub, ws := runningHub(t)
+	NewCountdownService(cfg, hub, repository.NewUserRepository(), settings).checkCountdown()
+
+	if r := cfg.Runtime(); !r.VotingPaused || !r.VotingPausedAt.Equal(pausedAt) || !r.CountdownTarget.IsZero() {
+		t.Fatalf("paused=%v at=%v target=%v", r.VotingPaused, r.VotingPausedAt, r.CountdownTarget)
+	}
+	if at, err := settings.GetVotingPausedAt(); err != nil || !at.Equal(pausedAt) {
+		t.Fatalf("stored pause = %v, %v; want %v", at, err, pausedAt)
+	}
+	ws.expectSilence(200 * time.Millisecond)
 }

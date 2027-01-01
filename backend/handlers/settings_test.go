@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/guided-traffic/rate-your-mate/backend/config"
+	"github.com/guided-traffic/rate-your-mate/backend/database"
 	"github.com/guided-traffic/rate-your-mate/backend/models"
 	"github.com/guided-traffic/rate-your-mate/backend/repository"
+	"github.com/guided-traffic/rate-your-mate/backend/services"
 	"github.com/guided-traffic/rate-your-mate/backend/websocket"
 )
 
@@ -524,5 +526,66 @@ func TestVotingWindow(t *testing.T) {
 	vote(http.StatusCreated)
 	if start, end, err := repo.GetVotingWindow(); err != nil || !start.IsZero() || !end.IsZero() {
 		t.Fatalf("window still stored: %v to %v, %v", start, end, err)
+	}
+}
+
+// Pause and visibility mode are stored: a new process with the same database
+// starts with them instead of the values from its environment.
+func TestPauseAndVisibilitySurviveRestart(t *testing.T) {
+	e := newEnv(t)
+	tok := e.token(e.user(adminSteamID, "admin", 0))
+	put := func(body map[string]any) {
+		t.Helper()
+		wantStatus(t, e.do(http.MethodPut, "/api/v1/admin/settings", tok, body), http.StatusOK)
+	}
+	restarted := func() config.RuntimeSettings {
+		t.Helper()
+		cfg := &config.Config{VoteVisibilityMode: "user_choice"}
+		if err := services.RestoreSettings(cfg, repository.NewSettingsRepository()); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Runtime()
+	}
+
+	put(map[string]any{"vote_visibility_mode": "all_public"})
+	put(map[string]any{"voting_paused": true})
+	pausedAt := e.cfg.Runtime().VotingPausedAt
+	if r := restarted(); !r.VotingPaused || !r.VotingPausedAt.Equal(pausedAt.Truncate(time.Second)) || r.VoteVisibilityMode != "all_public" {
+		t.Fatalf("after restart: %+v, want the pause from %v and all_public", r, pausedAt)
+	}
+
+	// Pausing again keeps the start of the pause.
+	put(map[string]any{"voting_paused": true})
+	if got := e.cfg.Runtime().VotingPausedAt; !got.Equal(pausedAt) {
+		t.Fatalf("second pause moved the start from %v to %v", pausedAt, got)
+	}
+
+	put(map[string]any{"voting_paused": false})
+	if r := restarted(); r.VotingPaused || !r.VotingPausedAt.IsZero() || r.VoteVisibilityMode != "all_public" {
+		t.Fatalf("after resume and restart: %+v", r)
+	}
+
+	// A rejected request stores nothing.
+	wantStatus(t, e.do(http.MethodPut, "/api/v1/admin/settings", tok, map[string]any{"voting_paused": true, "credit_max": 0}), http.StatusBadRequest)
+	if restarted().VotingPaused {
+		t.Fatal("rejected request stored the pause")
+	}
+}
+
+// If the settings cannot be stored, they do not apply either.
+func TestUpdateSettingsReportsStorageFailure(t *testing.T) {
+	e := newEnv(t)
+	tok := e.token(e.user(adminSteamID, "admin", 0))
+	if _, err := database.DB.Exec(`DROP TABLE app_settings`); err != nil {
+		t.Fatal(err)
+	}
+	before := e.cfg.Runtime()
+	w := e.do(http.MethodPut, "/api/v1/admin/settings", tok, map[string]any{"voting_paused": true})
+	wantStatus(t, w, http.StatusInternalServerError)
+	if got := errorOf(t, w); got != "Failed to store settings" {
+		t.Fatalf("error = %q", got)
+	}
+	if after := e.cfg.Runtime(); after != before {
+		t.Fatalf("settings applied although not stored: %+v", after)
 	}
 }

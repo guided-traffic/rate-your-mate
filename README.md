@@ -101,7 +101,7 @@ Alle verfügbaren Optionen findest du in der [values.yaml](helm/rate-your-mate/v
 
 ### 🗳️ Votingzeit der LAN-Party
 
-Im Admin-Panel lässt sich unter „Votingzeit der LAN-Party“ ein Zeitraum mit Beginn und Ende eintragen. Nur in diesem Zeitraum nimmt das Backend Bewertungen an, und nur in ihm entstehen neue Credits. Die Votingzeit liegt in der Datenbank und gilt auch nach einem Neustart oder Update. Ohne Votingzeit ist das Voting jederzeit offen. Die übrigen Einstellungen des Admin-Panels, auch die Voting-Pause, starten nach einem Neustart wieder mit den Werten des Deployments.
+Im Admin-Panel lässt sich unter „Votingzeit der LAN-Party“ ein Zeitraum mit Beginn und Ende eintragen. Nur in diesem Zeitraum nimmt das Backend Bewertungen an, und nur in ihm entstehen neue Credits. Die Votingzeit liegt in der Datenbank und gilt auch nach einem Neustart oder Update. Ohne Votingzeit ist das Voting jederzeit offen. Auch die Voting-Pause und die Abstimmungs-Sichtbarkeit liegen in der Datenbank. Die übrigen Einstellungen des Admin-Panels (Credit-Intervall, maximale Credits, Mindest-Votes, negative Bewertungen an/aus, Countdown) starten nach einem Neustart wieder mit den Werten des Deployments.
 
 ### 🚫 Spieler per Deployment sperren
 

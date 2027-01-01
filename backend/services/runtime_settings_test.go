@@ -24,7 +24,7 @@ func TestRuntimeSettingsCountdownRace(t *testing.T) {
 			r.CountdownTarget = time.Now().Add(-time.Second)
 		})
 		credits := NewCreditService(cfg, repo)
-		countdown := NewCountdownService(cfg, hub, repo)
+		countdown := NewCountdownService(cfg, hub, repo, repository.NewSettingsRepository())
 
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -40,5 +40,18 @@ func TestRuntimeSettingsCountdownRace(t *testing.T) {
 		if r := cfg.Runtime(); r.VotingPaused || !r.CountdownTarget.IsZero() {
 			t.Fatalf("countdown did not lift the pause: %+v", r)
 		}
+	}
+}
+
+// Without stored settings the values from the environment stay.
+func TestRestoreSettingsKeepsDefaults(t *testing.T) {
+	initDB(t)
+	cfg := &config.Config{VoteVisibilityMode: "all_secret", CreditMax: 5}
+	before := cfg.Runtime()
+	if err := RestoreSettings(cfg, repository.NewSettingsRepository()); err != nil {
+		t.Fatal(err)
+	}
+	if after := cfg.Runtime(); after != before {
+		t.Fatalf("settings changed: %+v -> %+v", before, after)
 	}
 }

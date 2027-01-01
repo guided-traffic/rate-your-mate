@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -22,6 +23,10 @@ type SettingsHandler struct {
 	userRepo *repository.UserRepository
 	voteRepo *repository.VoteRepository
 	settings *repository.SettingsRepository
+
+	// updateMu serializes UpdateSettings, so that the stored settings and the
+	// runtime settings end up the same.
+	updateMu sync.Mutex
 }
 
 // NewSettingsHandler creates a new settings handler
@@ -185,6 +190,27 @@ func parseVotingWindow(req *UpdateSettingsRequest) (start, end time.Time, msg st
 	return start, end, ""
 }
 
+// storeSettings stores the settings of req that have to survive a restart. It
+// runs before they apply, so that a failure is reported to the admin.
+func (h *SettingsHandler) storeSettings(req *UpdateSettingsRequest, votingStart, votingEnd, pausedAt time.Time) error {
+	if req.VotingStart != nil {
+		if err := h.settings.SetVotingWindow(votingStart, votingEnd); err != nil {
+			return err
+		}
+	}
+	if req.VotingPaused != nil {
+		if err := h.settings.SetVotingPausedAt(pausedAt); err != nil {
+			return err
+		}
+	}
+	if req.VoteVisibilityMode != nil {
+		if err := h.settings.SetVoteVisibilityMode(*req.VoteVisibilityMode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // UpdateSettings updates the settings (admin only). The request is validated
 // as a whole first; a rejected request changes nothing.
 // PUT /api/v1/admin/settings
@@ -208,15 +234,25 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
-	// The voting window has to survive a restart: store it before it applies
-	if req.VotingStart != nil {
-		if err := h.settings.SetVotingWindow(votingStart, votingEnd); err != nil {
-			log.Printf("Error storing voting window: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "Failed to store settings",
-			})
-			return
+	h.updateMu.Lock()
+	defer h.updateMu.Unlock()
+
+	// Pausing again does not restart a running pause: its whole length must
+	// not count towards credits
+	var pausedAt time.Time
+	if req.VotingPaused != nil && *req.VotingPaused {
+		pausedAt = time.Now()
+		if rt := h.cfg.Runtime(); rt.VotingPaused && !rt.VotingPausedAt.IsZero() {
+			pausedAt = rt.VotingPausedAt
 		}
+	}
+
+	if err := h.storeSettings(&req, votingStart, votingEnd, pausedAt); err != nil {
+		log.Printf("Error storing settings: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to store settings",
+		})
+		return
 	}
 
 	updated := false
@@ -236,8 +272,7 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 			r.VotingPaused = *req.VotingPaused
 			updated = true
 			if *req.VotingPaused {
-				// Record when voting was paused
-				r.VotingPausedAt = time.Now()
+				r.VotingPausedAt = pausedAt
 			} else if wasAlreadyPaused && !r.VotingPausedAt.IsZero() {
 				// Voting is being resumed: the pause must not count towards credits
 				resumed = true
