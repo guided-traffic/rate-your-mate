@@ -84,8 +84,8 @@ helm install rate-your-mate rate-your-mate/rate-your-mate -f values.yaml
 | `secrets.jwtSecret` | JWT Secret für Token-Signierung (erforderlich) | `""` |
 | `secrets.adminPassword` | Optionales Admin-Passwort: wenn gesetzt, prüft das Backend es bei jedem Admin-Request außer dem Hervorheben von Spielen (Header `X-Admin-Password`, das Admin-Panel fragt es einmal pro Sitzung ab) | `""` |
 | `backend.env.BACKEND_URL` | Öffentliche URL des Backends; daraus entstehen Steam-Login-`return_to` und die Prüfung des Callbacks (bei aktivem Ingress mit `ingress.host` automatisch gesetzt) | `"http://localhost:8080"` |
-| `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe (Minimum 1, kleinere Werte werden auf 1 gesetzt) | `10` |
-| `backend.env.CREDIT_MAX` | Maximale Credits, die ein Spieler aufsparen kann (im Admin-Panel bis zum nächsten Neustart änderbar) | `"5"` |
+| `backend.env.CREDIT_INTERVAL_MINUTES` | Minuten zwischen Credit-Vergabe (Minimum 1, kleinere Werte werden auf 1 gesetzt; im Admin-Panel änderbar, dort gesetzte Werte haben Vorrang) | `"10"` |
+| `backend.env.CREDIT_MAX` | Maximale Credits, die ein Spieler aufsparen kann (im Admin-Panel änderbar, dort gesetzte Werte haben Vorrang) | `"5"` |
 | `backend.env.NEGATIVE_VOTE_MAX_POINTS` | Maximale Punkte pro negativer Bewertung (1 bis 3; positive Bewertungen gehen immer bis 3) | `"1"` |
 | `backend.env.NEGATIVE_VOTE_COST` | Credits pro Punkt einer negativen Bewertung (Minimum 1; ein positiver Punkt kostet 1). Über `CREDIT_MAX` kann sich niemand eine negative Bewertung leisten | `"3"` |
 | `backend.env.JWT_EXPIRATION_DAYS` | JWT Gültigkeit in Tagen | `7` |
@@ -101,7 +101,13 @@ Alle verfügbaren Optionen findest du in der [values.yaml](helm/rate-your-mate/v
 
 ### 🗳️ Votingzeit der LAN-Party
 
-Im Admin-Panel lässt sich unter „Votingzeit der LAN-Party“ ein Zeitraum mit Beginn und Ende eintragen. Nur in diesem Zeitraum nimmt das Backend Bewertungen an, und nur in ihm entstehen neue Credits. Die Votingzeit liegt in der Datenbank und gilt auch nach einem Neustart oder Update. Ohne Votingzeit ist das Voting jederzeit offen. Auch die Voting-Pause und die Abstimmungs-Sichtbarkeit liegen in der Datenbank. Die übrigen Einstellungen des Admin-Panels (Credit-Intervall, maximale Credits, Mindest-Votes, negative Bewertungen an/aus, Countdown) starten nach einem Neustart wieder mit den Werten des Deployments.
+Im Admin-Panel lässt sich unter „Votingzeit der LAN-Party“ ein Zeitraum mit Beginn und Ende eintragen. Nur in diesem Zeitraum nimmt das Backend Bewertungen an, und nur in ihm entstehen neue Credits. Ohne Votingzeit ist das Voting jederzeit offen.
+
+### 💾 Einstellungen im Admin-Panel
+
+Alle Einstellungen des Admin-Panels liegen in der Datenbank und gelten auch nach einem Neustart oder Update: Credit-Intervall, maximale Credits, Mindest-Votes, Voting-Pause, negative Bewertungen an/aus, Abstimmungs-Sichtbarkeit, Votingzeit und Countdown.
+
+Für `CREDIT_INTERVAL_MINUTES`, `CREDIT_MAX` und `COUNTDOWN_TARGET` gilt: Ein abweichender Wert aus dem Admin-Panel hat Vorrang vor den Helm Values, auch wenn diese sich später ändern. Wer im Admin-Panel wieder den Wert aus den Helm Values einträgt, gibt ihnen die Kontrolle zurück. Welche Werte aus der Datenbank kommen, steht beim Start im Log des Backends.
 
 ### 🚫 Spieler per Deployment sperren
 

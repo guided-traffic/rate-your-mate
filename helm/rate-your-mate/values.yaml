@@ -54,6 +54,10 @@ backend:
     FRONTEND_URL: "http://localhost:4200"
     BACKEND_URL: "http://localhost:8080"
     JWT_EXPIRATION_DAYS: "7"
+    # CREDIT_INTERVAL_MINUTES, CREDIT_MAX and COUNTDOWN_TARGET can also be set in
+    # the admin panel. A different value from there is kept in the database and
+    # takes precedence, also over later changes here.
+    # Minutes until a player earns the next credit
     CREDIT_INTERVAL_MINUTES: "10"
     # Most credits a player can save up
     CREDIT_MAX: "5"

@@ -473,7 +473,14 @@ func TestVotingWindow(t *testing.T) {
 	bob := e.user(bobSteamID, "bob", 0)
 	tok := e.token(admin)
 	ws := e.connectWS(admin)
-	repo := repository.NewSettingsRepository()
+	stored := func() string {
+		t.Helper()
+		all, err := repository.NewSettingsRepository().GetAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all["voting_window"]
+	}
 
 	put := func(start, end string) *websocket.SettingsPayload {
 		t.Helper()
@@ -502,9 +509,8 @@ func TestVotingWindow(t *testing.T) {
 		t.Fatalf("voting status = %+v", s)
 	}
 	vote(http.StatusForbidden)
-	start, end, err := repo.GetVotingWindow()
-	if err != nil || !start.Equal(time.Date(2020, 12, 28, 8, 0, 0, 0, time.UTC)) || !end.Equal(time.Date(2020, 12, 29, 1, 0, 0, 0, time.UTC)) {
-		t.Fatalf("stored window = %v to %v, %v", start, end, err)
+	if got := stored(); got != "2020-12-28T08:00:00Z/2020-12-29T01:00:00Z" {
+		t.Fatalf("stored window = %q", got)
 	}
 
 	// Another setting leaves the window alone.
@@ -524,45 +530,58 @@ func TestVotingWindow(t *testing.T) {
 		t.Fatalf("voting status after removal = %+v", s)
 	}
 	vote(http.StatusCreated)
-	if start, end, err := repo.GetVotingWindow(); err != nil || !start.IsZero() || !end.IsZero() {
-		t.Fatalf("window still stored: %v to %v, %v", start, end, err)
+	if got := stored(); got != "" {
+		t.Fatalf("window still stored: %q", got)
 	}
 }
 
-// Pause and visibility mode are stored: a new process with the same database
-// starts with them instead of the values from its environment.
-func TestPauseAndVisibilitySurviveRestart(t *testing.T) {
+// Every admin setting is stored: a new process with the same database starts
+// with it instead of the value from its environment.
+func TestAdminSettingsSurviveRestart(t *testing.T) {
 	e := newEnv(t)
+	deployed := e.cfg.Runtime()
 	tok := e.token(e.user(adminSteamID, "admin", 0))
 	put := func(body map[string]any) {
 		t.Helper()
 		wantStatus(t, e.do(http.MethodPut, "/api/v1/admin/settings", tok, body), http.StatusOK)
 	}
-	restarted := func() config.RuntimeSettings {
+	restarted := func() GetSettingsResponse {
 		t.Helper()
-		cfg := &config.Config{VoteVisibilityMode: "user_choice"}
-		if err := services.RestoreSettings(cfg, repository.NewSettingsRepository()); err != nil {
+		cfg := &config.Config{}
+		cfg.UpdateRuntime(func(r *config.RuntimeSettings) { *r = deployed })
+		if _, err := services.NewSettingsStore(cfg, repository.NewSettingsRepository()); err != nil {
 			t.Fatal(err)
 		}
-		return cfg.Runtime()
+		return settingsResponse(cfg.Runtime())
 	}
 
-	put(map[string]any{"vote_visibility_mode": "all_public"})
-	put(map[string]any{"voting_paused": true})
-	pausedAt := e.cfg.Runtime().VotingPausedAt
-	if r := restarted(); !r.VotingPaused || !r.VotingPausedAt.Equal(pausedAt.Truncate(time.Second)) || r.VoteVisibilityMode != "all_public" {
-		t.Fatalf("after restart: %+v, want the pause from %v and all_public", r, pausedAt)
+	put(map[string]any{
+		"credit_interval_minutes":  20,
+		"credit_max":               7,
+		"min_votes_for_ranking":    0,
+		"negative_voting_disabled": true,
+		"vote_visibility_mode":     "all_public",
+		"voting_paused":            true,
+		"countdown_target":         "2099-12-28T09:00:00Z",
+		"voting_start":             "2099-12-28T09:00:00Z",
+		"voting_end":               "2099-12-29T02:00:00Z",
+	})
+	got, _ := json.Marshal(restarted())
+	want, _ := json.Marshal(settingsResponse(e.cfg.Runtime()))
+	if string(got) != string(want) {
+		t.Fatalf("after restart: %s\nwant           %s", got, want)
 	}
 
 	// Pausing again keeps the start of the pause.
+	pausedAt := e.cfg.Runtime().VotingPausedAt
 	put(map[string]any{"voting_paused": true})
 	if got := e.cfg.Runtime().VotingPausedAt; !got.Equal(pausedAt) {
 		t.Fatalf("second pause moved the start from %v to %v", pausedAt, got)
 	}
 
-	put(map[string]any{"voting_paused": false})
-	if r := restarted(); r.VotingPaused || !r.VotingPausedAt.IsZero() || r.VoteVisibilityMode != "all_public" {
-		t.Fatalf("after resume and restart: %+v", r)
+	put(map[string]any{"voting_paused": false, "negative_voting_disabled": false, "countdown_target": ""})
+	if r := restarted(); r.VotingPaused || r.NegativeVotingDisabled || r.CountdownTarget != nil || r.CreditMax != 7 {
+		t.Fatalf("after switching off and restart: %+v", r)
 	}
 
 	// A rejected request stores nothing.

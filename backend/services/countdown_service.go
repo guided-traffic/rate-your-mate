@@ -14,13 +14,13 @@ type CountdownService struct {
 	cfg      *config.Config
 	wsHub    *websocket.Hub
 	userRepo *repository.UserRepository
-	settings *repository.SettingsRepository
+	settings *SettingsStore
 	ticker   *time.Ticker
 	done     chan bool
 }
 
 // NewCountdownService creates a new countdown service
-func NewCountdownService(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, settings *repository.SettingsRepository) *CountdownService {
+func NewCountdownService(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, settings *SettingsStore) *CountdownService {
 	return &CountdownService{
 		cfg:      cfg,
 		wsHub:    wsHub,
@@ -61,12 +61,19 @@ func (s *CountdownService) watch() {
 
 // checkCountdown checks if the countdown has expired and lifts voting pause
 func (s *CountdownService) checkCountdown() {
+	// Skip if no countdown is set or it has not expired yet
+	isExpired := func(r *config.RuntimeSettings) bool {
+		return !r.CountdownTarget.IsZero() && time.Now().After(r.CountdownTarget)
+	}
+	if rt := s.cfg.Runtime(); !isExpired(&rt) {
+		return
+	}
+
 	// Decide and update in one step so an admin change in between is not lost.
 	var expired, unpaused bool
 	var target, pausedAt time.Time
-	rt := s.cfg.UpdateRuntime(func(r *config.RuntimeSettings) {
-		// Skip if no countdown is set or it has not expired yet
-		if r.CountdownTarget.IsZero() || !time.Now().After(r.CountdownTarget) {
+	rt, err := s.settings.Update(func(r *config.RuntimeSettings) {
+		if !isExpired(r) {
 			return
 		}
 		expired, target = true, r.CountdownTarget
@@ -80,16 +87,16 @@ func (s *CountdownService) checkCountdown() {
 		}
 		r.CountdownTarget = time.Time{}
 	})
+	if err != nil {
+		log.Printf("Warning: Failed to store the end of the countdown, trying again: %v", err)
+		return
+	}
 	if !expired {
 		return
 	}
 	log.Printf("Countdown expired at %v (voting pause lifted: %v)", target, unpaused)
 
 	if unpaused {
-		if err := s.settings.SetVotingPausedAt(time.Time{}); err != nil {
-			log.Printf("Warning: Failed to store the end of the voting pause: %v", err)
-		}
-
 		// Shift credit timers if voting was paused
 		if !pausedAt.IsZero() {
 			pauseDuration := time.Since(pausedAt)

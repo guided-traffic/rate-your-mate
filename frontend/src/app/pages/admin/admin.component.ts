@@ -167,6 +167,7 @@ import { AdminPasswordService } from './admin-password.service';
               <p>
                 Änderungen werden <strong>sofort live</strong> an alle verbundenen Spieler übertragen.
                 Die Credits-Anzeige aller Spieler wird automatisch aktualisiert.
+                Alle Einstellungen auf dieser Seite bleiben auch nach einem Neustart erhalten.
               </p>
             </div>
 
@@ -230,8 +231,7 @@ import { AdminPasswordService } from './admin-password.service';
             <div class="countdown-settings-card voting-window-card">
               <h3>🗳️ Votingzeit der LAN-Party</h3>
               <p class="action-description">
-                Bewertungen sind nur in diesem Zeitraum möglich, und nur in ihm entstehen neue Credits. Die Votingzeit
-                bleibt auch nach einem Neustart erhalten. Ohne Votingzeit ist das Voting jederzeit offen.
+                Bewertungen sind nur in diesem Zeitraum möglich, und nur in ihm entstehen neue Credits. Ohne Votingzeit ist das Voting jederzeit offen.
               </p>
               <div class="countdown-form">
                 <div class="countdown-inputs">

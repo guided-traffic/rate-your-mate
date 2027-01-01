@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/guided-traffic/rate-your-mate/backend/config"
 	"github.com/guided-traffic/rate-your-mate/backend/middleware"
 	"github.com/guided-traffic/rate-your-mate/backend/repository"
+	"github.com/guided-traffic/rate-your-mate/backend/services"
 	"github.com/guided-traffic/rate-your-mate/backend/websocket"
 )
 
@@ -22,15 +22,11 @@ type SettingsHandler struct {
 	wsHub    *websocket.Hub
 	userRepo *repository.UserRepository
 	voteRepo *repository.VoteRepository
-	settings *repository.SettingsRepository
-
-	// updateMu serializes UpdateSettings, so that the stored settings and the
-	// runtime settings end up the same.
-	updateMu sync.Mutex
+	settings *services.SettingsStore
 }
 
 // NewSettingsHandler creates a new settings handler
-func NewSettingsHandler(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, voteRepo *repository.VoteRepository, settings *repository.SettingsRepository) *SettingsHandler {
+func NewSettingsHandler(cfg *config.Config, wsHub *websocket.Hub, userRepo *repository.UserRepository, voteRepo *repository.VoteRepository, settings *services.SettingsStore) *SettingsHandler {
 	return &SettingsHandler{
 		cfg:      cfg,
 		wsHub:    wsHub,
@@ -190,27 +186,6 @@ func parseVotingWindow(req *UpdateSettingsRequest) (start, end time.Time, msg st
 	return start, end, ""
 }
 
-// storeSettings stores the settings of req that have to survive a restart. It
-// runs before they apply, so that a failure is reported to the admin.
-func (h *SettingsHandler) storeSettings(req *UpdateSettingsRequest, votingStart, votingEnd, pausedAt time.Time) error {
-	if req.VotingStart != nil {
-		if err := h.settings.SetVotingWindow(votingStart, votingEnd); err != nil {
-			return err
-		}
-	}
-	if req.VotingPaused != nil {
-		if err := h.settings.SetVotingPausedAt(pausedAt); err != nil {
-			return err
-		}
-	}
-	if req.VoteVisibilityMode != nil {
-		if err := h.settings.SetVoteVisibilityMode(*req.VoteVisibilityMode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // UpdateSettings updates the settings (admin only). The request is validated
 // as a whole first; a rejected request changes nothing.
 // PUT /api/v1/admin/settings
@@ -234,31 +209,10 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
-	h.updateMu.Lock()
-	defer h.updateMu.Unlock()
-
-	// Pausing again does not restart a running pause: its whole length must
-	// not count towards credits
-	var pausedAt time.Time
-	if req.VotingPaused != nil && *req.VotingPaused {
-		pausedAt = time.Now()
-		if rt := h.cfg.Runtime(); rt.VotingPaused && !rt.VotingPausedAt.IsZero() {
-			pausedAt = rt.VotingPausedAt
-		}
-	}
-
-	if err := h.storeSettings(&req, votingStart, votingEnd, pausedAt); err != nil {
-		log.Printf("Error storing settings: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to store settings",
-		})
-		return
-	}
-
 	updated := false
 	var resumed bool
 	var pauseDuration time.Duration
-	rt := h.cfg.UpdateRuntime(func(r *config.RuntimeSettings) {
+	rt, err := h.settings.Update(func(r *config.RuntimeSettings) {
 		if req.CreditIntervalMinutes != nil {
 			r.CreditIntervalMinutes = *req.CreditIntervalMinutes
 			updated = true
@@ -272,7 +226,11 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 			r.VotingPaused = *req.VotingPaused
 			updated = true
 			if *req.VotingPaused {
-				r.VotingPausedAt = pausedAt
+				// Pausing again does not restart a running pause: its whole
+				// length must not count towards credits
+				if !wasAlreadyPaused || r.VotingPausedAt.IsZero() {
+					r.VotingPausedAt = time.Now()
+				}
 			} else if wasAlreadyPaused && !r.VotingPausedAt.IsZero() {
 				// Voting is being resumed: the pause must not count towards credits
 				resumed = true
@@ -302,6 +260,13 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 			updated = true
 		}
 	})
+	if err != nil {
+		log.Printf("Error storing settings: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to store settings",
+		})
+		return
+	}
 
 	if updated {
 		log.Printf("Admin updated settings: interval=%d max=%d paused=%v visibility=%s min_votes=%d negative_disabled=%v countdown=%v voting_start=%v voting_end=%v",

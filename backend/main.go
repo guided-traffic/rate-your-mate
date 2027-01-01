@@ -87,11 +87,11 @@ func main() {
 	gameCacheRepo := repository.NewGameCacheRepository()
 	gameOwnerRepo := repository.NewGameOwnerRepository()
 	highlightedGameRepo := repository.NewHighlightedGameRepository()
-	settingsRepo := repository.NewSettingsRepository()
 
 	// Without the stored settings voting could be open although an admin closed
 	// it, or show names that should be hidden, so a failure must not go unnoticed
-	if err := services.RestoreSettings(cfg, settingsRepo); err != nil {
+	settingsStore, err := services.NewSettingsStore(cfg, repository.NewSettingsRepository())
+	if err != nil {
 		log.Fatalf("Failed to load the stored admin settings: %v", err)
 	}
 
@@ -101,7 +101,7 @@ func main() {
 	avatarCacheService := services.NewAvatarCacheService(cfg.BackendURL)
 	gameMetadataService := services.NewGameMetadataService(cfg.GameMetadataPath)
 	gameService := services.NewGameService(cfg, userRepo, gameCacheRepo, gameOwnerRepo, imageCacheService, gameMetadataService)
-	countdownService := services.NewCountdownService(cfg, wsHub, userRepo, settingsRepo)
+	countdownService := services.NewCountdownService(cfg, wsHub, userRepo, settingsStore)
 
 	// Start countdown watcher
 	countdownService.Start()
@@ -116,7 +116,7 @@ func main() {
 	achievementHandler := handlers.NewAchievementHandler()
 	voteHandler := handlers.NewVoteHandler(voteRepo, userRepo, creditService, wsHub, cfg)
 	wsHandler := handlers.NewWebSocketHandler(wsHub, authHandler.GetJWTService(), userRepo)
-	settingsHandler := handlers.NewSettingsHandler(cfg, wsHub, userRepo, voteRepo, settingsRepo)
+	settingsHandler := handlers.NewSettingsHandler(cfg, wsHub, userRepo, voteRepo, settingsStore)
 	chatHandler := handlers.NewChatHandler(chatRepo, userRepo, wsHub)
 	gameHandler := handlers.NewGameHandler(gameService, imageCacheService, gameCacheRepo, highlightedGameRepo, userRepo, cfg, wsHub)
 

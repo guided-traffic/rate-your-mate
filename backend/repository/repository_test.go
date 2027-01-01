@@ -3,6 +3,7 @@ package repository
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -616,73 +617,30 @@ func TestHighlightedGameRepository(t *testing.T) {
 	})
 }
 
-func TestSettingsRepositoryVotingWindow(t *testing.T) {
+func TestSettingsRepository(t *testing.T) {
 	forEachDB(t, func(t *testing.T) {
 		repo := NewSettingsRepository()
-		want := func(step string, start, end time.Time) {
+		want := func(step string, settings map[string]string) {
 			t.Helper()
-			gotStart, gotEnd, err := repo.GetVotingWindow()
-			if err != nil || !gotStart.Equal(start) || !gotEnd.Equal(end) {
-				t.Fatalf("%s: window = %v to %v, %v; want %v to %v", step, gotStart, gotEnd, err, start, end)
+			got, err := repo.GetAll()
+			if err != nil || got == nil || !maps.Equal(got, settings) {
+				t.Fatalf("%s: GetAll = %v, %v; want %v", step, got, err, settings)
 			}
 		}
-		set := func(start, end time.Time) {
+		save := func(settings map[string]string) {
 			t.Helper()
-			if err := repo.SetVotingWindow(start, end); err != nil {
-				t.Fatalf("SetVotingWindow(%v, %v): %v", start, end, err)
+			if err := repo.Save(settings); err != nil {
+				t.Fatalf("Save(%v): %v", settings, err)
 			}
 		}
 
-		want("empty", time.Time{}, time.Time{})
-
-		// The offset must not get lost on the way through the database.
-		cet := time.FixedZone("CET", 3600)
-		start, end := time.Date(2026, 12, 28, 9, 0, 0, 0, cet), time.Date(2026, 12, 29, 2, 0, 0, 0, cet)
-		set(start, end)
-		want("stored", start, end)
-		set(start, end.Add(time.Hour))
-		want("replaced", start, end.Add(time.Hour))
-		set(time.Time{}, time.Time{})
-		want("removed", time.Time{}, time.Time{})
-		set(time.Time{}, time.Time{})
-
-		if _, err := database.DB.Exec(`INSERT INTO app_settings (name, value) VALUES (?, ?)`, settingVotingWindow, "tomorrow"); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := repo.GetVotingWindow(); err == nil {
-			t.Fatal("invalid stored window accepted")
-		}
-	})
-}
-
-func TestSettingsRepositoryPauseAndVisibility(t *testing.T) {
-	forEachDB(t, func(t *testing.T) {
-		repo := NewSettingsRepository()
-		want := func(step string, pausedAt time.Time, mode string) {
-			t.Helper()
-			gotPausedAt, err := repo.GetVotingPausedAt()
-			if err != nil || !gotPausedAt.Equal(pausedAt) {
-				t.Fatalf("%s: paused at %v, %v; want %v", step, gotPausedAt, err, pausedAt)
-			}
-			if gotMode, err := repo.GetVoteVisibilityMode(); err != nil || gotMode != mode {
-				t.Fatalf("%s: mode %q, %v; want %q", step, gotMode, err, mode)
-			}
-		}
-		must := func(err error) {
-			t.Helper()
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		want("empty", time.Time{}, "")
-		pausedAt := time.Date(2026, 12, 28, 23, 18, 32, 0, time.FixedZone("CET", 3600))
-		must(repo.SetVotingPausedAt(pausedAt))
-		want("paused", pausedAt, "")
-		must(repo.SetVoteVisibilityMode("all_secret"))
-		must(repo.SetVoteVisibilityMode("all_public"))
-		want("both", pausedAt, "all_public")
-		must(repo.SetVotingPausedAt(time.Time{}))
-		want("resumed", time.Time{}, "all_public")
+		want("empty", map[string]string{})
+		save(map[string]string{"credit_max": "7", "voting_window": "a/b", "missing": ""})
+		want("stored", map[string]string{"credit_max": "7", "voting_window": "a/b"})
+		save(map[string]string{"credit_max": "8"})
+		save(map[string]string{"credit_max": "8"}) // repeating is not an error
+		want("replaced, others kept", map[string]string{"credit_max": "8", "voting_window": "a/b"})
+		save(map[string]string{"voting_window": ""})
+		want("removed", map[string]string{"credit_max": "8"})
 	})
 }

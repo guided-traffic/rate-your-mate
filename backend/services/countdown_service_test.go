@@ -39,19 +39,16 @@ func TestCountdownExpiryLiftsPauseAndShiftsCredits(t *testing.T) {
 		VotingPausedAt:        time.Now().Add(-10 * time.Minute),
 		CountdownTarget:       time.Now().Add(-time.Second),
 	}
-	settings := repository.NewSettingsRepository()
-	if err := settings.SetVotingPausedAt(cfg.VotingPausedAt); err != nil {
-		t.Fatal(err)
-	}
+	saveSettings(t, map[string]string{settingVotingPausedAt: cfg.VotingPausedAt.UTC().Format(time.RFC3339)})
 	hub, ws := runningHub(t)
-	NewCountdownService(cfg, hub, repo, repository.NewSettingsRepository()).checkCountdown()
+	NewCountdownService(cfg, hub, repo, settingsStore(t, cfg)).checkCountdown()
 
 	if cfg.VotingPaused || !cfg.VotingPausedAt.IsZero() || !cfg.CountdownTarget.IsZero() {
 		t.Fatalf("after expiry: paused=%v pausedAt=%v target=%v", cfg.VotingPaused, cfg.VotingPausedAt, cfg.CountdownTarget)
 	}
 
-	if at, err := settings.GetVotingPausedAt(); err != nil || !at.IsZero() {
-		t.Fatalf("pause still stored: %v, %v", at, err)
+	if stored := storedSettings(t); len(stored) != 0 {
+		t.Fatalf("still stored: %v", stored)
 	}
 
 	p := settingsPayload(t, ws.next(string(websocket.MessageTypeSettingsUpdate)))
@@ -85,7 +82,7 @@ func TestCountdownNoOps(t *testing.T) {
 			initDB(t)
 			hub, ws := runningHub(t)
 			cfg := &config.Config{VotingPaused: true, CountdownTarget: tc.target}
-			NewCountdownService(cfg, hub, repository.NewUserRepository(), repository.NewSettingsRepository()).checkCountdown()
+			NewCountdownService(cfg, hub, repository.NewUserRepository(), settingsStore(t, cfg)).checkCountdown()
 			if r := cfg.Runtime(); !r.VotingPaused || r.CountdownTarget.IsZero() == tc.wantTarget {
 				t.Fatalf("paused=%v target=%v", r.VotingPaused, r.CountdownTarget)
 			}
@@ -99,7 +96,7 @@ func TestCountdownExpiryWithoutPause(t *testing.T) {
 	initDB(t)
 	hub, ws := runningHub(t)
 	cfg := &config.Config{CountdownTarget: time.Now().Add(-time.Minute)}
-	NewCountdownService(cfg, hub, repository.NewUserRepository(), repository.NewSettingsRepository()).checkCountdown()
+	NewCountdownService(cfg, hub, repository.NewUserRepository(), settingsStore(t, cfg)).checkCountdown()
 	if !cfg.CountdownTarget.IsZero() || cfg.VotingPaused {
 		t.Fatalf("target=%v paused=%v", cfg.CountdownTarget, cfg.VotingPaused)
 	}
@@ -112,7 +109,7 @@ func TestCountdownWatcher(t *testing.T) {
 	initDB(t)
 	hub, ws := runningHub(t)
 	cfg := &config.Config{VotingPaused: true, CountdownTarget: time.Now().Add(-time.Millisecond)}
-	svc := NewCountdownService(cfg, hub, repository.NewUserRepository(), repository.NewSettingsRepository())
+	svc := NewCountdownService(cfg, hub, repository.NewUserRepository(), settingsStore(t, cfg))
 
 	svc.Start()
 	p := settingsPayload(t, ws.next(string(websocket.MessageTypeSettingsUpdate)))
@@ -131,15 +128,10 @@ func TestCountdownWatcher(t *testing.T) {
 // lift a pause that was set after it, or no pause would survive a restart.
 func TestExpiredCountdownKeepsLaterPause(t *testing.T) {
 	initDB(t)
-	settings := repository.NewSettingsRepository()
 	pausedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
-	if err := settings.SetVotingPausedAt(pausedAt); err != nil {
-		t.Fatal(err)
-	}
+	saveSettings(t, map[string]string{settingVotingPausedAt: pausedAt.UTC().Format(time.RFC3339)})
 	cfg := &config.Config{CountdownTarget: time.Now().Add(-24 * time.Hour)}
-	if err := RestoreSettings(cfg, settings); err != nil {
-		t.Fatal(err)
-	}
+	settings := settingsStore(t, cfg)
 
 	hub, ws := runningHub(t)
 	NewCountdownService(cfg, hub, repository.NewUserRepository(), settings).checkCountdown()
@@ -147,8 +139,8 @@ func TestExpiredCountdownKeepsLaterPause(t *testing.T) {
 	if r := cfg.Runtime(); !r.VotingPaused || !r.VotingPausedAt.Equal(pausedAt) || !r.CountdownTarget.IsZero() {
 		t.Fatalf("paused=%v at=%v target=%v", r.VotingPaused, r.VotingPausedAt, r.CountdownTarget)
 	}
-	if at, err := settings.GetVotingPausedAt(); err != nil || !at.Equal(pausedAt) {
-		t.Fatalf("stored pause = %v, %v; want %v", at, err, pausedAt)
+	if got := storedSettings(t)[settingVotingPausedAt]; got != pausedAt.UTC().Format(time.RFC3339) {
+		t.Fatalf("stored pause = %q, want %v", got, pausedAt)
 	}
 	ws.expectSilence(200 * time.Millisecond)
 }
